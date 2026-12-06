@@ -10,10 +10,10 @@ function fixture(file='studio.html'){
     const html=read(file),nodes=new Map(),buttons=[];const saved=new Map();
     const node=id=>{if(!nodes.has(id))nodes.set(id,{value:'',textContent:'',style:{},disabled:false,options:[],classList:{toggle(){},add(){},remove(){}},setAttribute(){},removeAttribute(){}});return nodes.get(id);};
     for(const match of html.matchAll(/<button\b[^>]*data-(size|format|quality|bg|mod|count)="([^"]+)"[^>]*>/g)){
-        buttons.push({dataset:{[match[1]]:match[2]},disabled:false,classList:{toggle(){}},setAttribute(){}});
+        buttons.push({section:match[1]==='count'&&Number(match[2])>4?'camera':'create',dataset:{[match[1]]:match[2]},disabled:false,classList:{toggle(){}},setAttribute(){}});
     }
     node('genGuidanceType').options=['none','markup','mask'].map(value=>({value}));
-    const pick=selector=>buttons.filter(b=>selector.split(',').some(part=>Object.keys(b.dataset).some(key=>{
+    const pick=selector=>buttons.filter(b=>(!selector.includes('#genCountQuick')||b.section==='create')&&selector.split(',').some(part=>Object.keys(b.dataset).some(key=>{
         const match=part.match(new RegExp('data-'+key+'(?:="([^"]+)")?'));
         return match&&(!match[1]||b.dataset[key]===match[1]);
     })));
@@ -62,7 +62,13 @@ for(const file of ['studio.html','studio2.html'].filter(f=>fs.existsSync(path.jo
         saved.set('studio_generate_state',JSON.stringify({model:'gpt-image-2.6-flare',refs:[{id:'a'},null,null,null],quality:'max',format:'webp',compression:0,complexity:'medium',frameCount:5,frameDuration:150,guidanceType:'markup',guidance:{id:'guide',referenceId:'a',name:'overlay.png'},count:2,size:'3840x2160',customW:3840,customH:2160}));
         c.restoreGenerateState();assert.equal(c._generateModel,'gpt-image-2.6-flare');assert.equal(c._generateCompression,0);assert.equal(c.genGetAdvancedPayload().complexity,'medium');assert.equal(c.genGetAdvancedPayload().guidance_image_id,'guide');assert.equal(c.genValidateAdvancedSettings(),'');
         assert.equal(c.genGetEffectiveSize(),'3840x2160');assert.equal(c.genClampValidSize(3840,2160).w,3840);
-        c._generateRefs[0]={id:'different'};c.genRefreshModelMeta();assert.equal(c.genGetAdvancedPayload().guidance_image_id,undefined);assert.match(c.genValidateAdvancedSettings(),/Upload/);
+        c._generateRefs[0]={id:'different'};c.genRefreshModelMeta();assert.equal(c.genGetAdvancedPayload().guidance_image_id,undefined);assert.match(c.genValidateAdvancedSettings(),/upload/i);
         assert.equal(node('genModelVersion').textContent,'GPT Image 2.6');
+        assert.equal(f.button('count','6').disabled,false,'Create limits must not disable 6 camera views');
+        assert.equal(f.button('count','20').disabled,false,'Create limits must not disable 20 camera views');
+        c.genSetFormat('gif');
+        assert.equal(f.button('count','2').disabled,true);
+        assert.equal(f.button('count','6').disabled,false);
+        assert.equal(f.button('count','20').disabled,false);
     });
 }

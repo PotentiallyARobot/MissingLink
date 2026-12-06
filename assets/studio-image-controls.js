@@ -140,7 +140,7 @@ function genSyncAdvancedControls(){
     const limit=genMaxCount();
     if (_generateCount > limit) _generateCount=limit;
     if ($('genCountSlider')) { $('genCountSlider').max=String(limit); $('genCountSlider').value=String(_generateCount); $('genCountSlider').disabled=limit===1; }
-    document.querySelectorAll('[data-count]').forEach(btn=>{btn.disabled=Number(btn.dataset.count)>limit;});
+    document.querySelectorAll('#genCountQuick [data-count]').forEach(btn=>{btn.disabled=Number(btn.dataset.count)>limit;});
     document.querySelectorAll('[data-format]').forEach(btn=>{btn.disabled=!(caps.formats||['png','jpeg','webp']).includes(btn.dataset.format);btn.classList.toggle('disabled',btn.disabled);});
     document.querySelectorAll('[data-size]').forEach(btn=>{btn.disabled=gif&&btn.dataset.size!=='auto';});
     if ($('genCustomW')) $('genCustomW').disabled=gif;
