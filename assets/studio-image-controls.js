@@ -8,6 +8,7 @@ let _generateSvgEffort = 'auto';
 let _generateGuidanceType = 'none';
 let _generateGuidance = null;
 let _genGuidanceUploadPending = false;
+let _genGuidanceRevision = 0;
 
 function genMaxCount(){ return ['gif', 'svg'].includes(_generateFormat) ? 1 : 4; }
 function genAdvancedState(){
@@ -22,7 +23,7 @@ function genRestoreAdvancedState(d){
     _generateSvgModel = typeof d.svgModel === 'string' ? d.svgModel.slice(0, 100) : '';
     _generateSvgEffort = ['auto','none','minimal','low','medium','high','xhigh','max'].includes(d.svgEffort) ? d.svgEffort : 'auto';
     _generateGuidanceType = ['none','markup','mask'].includes(d.guidanceType) ? d.guidanceType : 'none';
-    _generateGuidance = d.guidance && typeof d.guidance.id === 'string' && typeof d.guidance.referenceId === 'string' ? d.guidance : null;
+    _generateGuidance = d.guidance && typeof d.guidance.id === 'string' && typeof d.guidance.referenceId === 'string' ? {type:_generateGuidanceType,...d.guidance} : null;
 }
 function genBoundNumber(value, fallback, min, max){
     if (value === null || value === undefined || value === '') return fallback;
@@ -41,7 +42,7 @@ function genGetAdvancedPayload(){
         result.svg = { model: _generateSvgModel.trim() };
         if (_generateSvgEffort !== 'auto') result.svg.reasoning = { effort: _generateSvgEffort };
     }
-    if (_generateGuidanceType !== 'none' && _generateGuidance && _generateRefs.some(Boolean)) {
+    if (_generateGuidanceType !== 'none' && _generateGuidance && _generateGuidance.type === _generateGuidanceType && _generateGuidance.referenceId === _generateRefs.find(Boolean)?.id) {
         result.guidance_type = _generateGuidanceType;
         result.guidance_image_id = _generateGuidance.id;
     }
@@ -53,7 +54,7 @@ function genValidateAdvancedSettings(){
     if (_generateGuidanceType !== 'none') {
         const ref = _generateRefs.find(Boolean);
         if (!ref) return 'Add a reference image before using edit guidance.';
-        if (!_generateGuidance || _generateGuidance.referenceId !== ref.id) return 'Upload a transparent PNG guidance layer for the first reference image.';
+        if (!_generateGuidance || _generateGuidance.referenceId !== ref.id || _generateGuidance.type !== _generateGuidanceType) return 'Draw an edit guidance layer on the first reference, or upload a matching PNG.';
         if (_generateFormat === 'gif' && _generateGuidanceType === 'mask') return 'GIF output supports markup guidance, but not masks.';
         if (_generateGuidanceType === 'markup' && !_GEN_MODEL_CAPS[genGetEffectiveModel()]?.supportsMarkup) return 'Choose Sunburst or Flare to use markup guidance.';
     }
@@ -79,11 +80,14 @@ function genUpdateSvg(){
     genSyncAdvancedControls(); persistGenerateState();
 }
 function genSetGuidanceType(value){
+    _genGuidanceRevision++;
     _generateGuidanceType = ['none','markup','mask'].includes(value) ? value : 'none';
     genSyncAdvancedControls(); persistGenerateState(); genUpdateCostLabel();
 }
 function genClearGuidance(){
+    _genGuidanceRevision++;
     _generateGuidance = null;
+    _generateGuidanceType = 'none';
     const input = $('genGuidanceFile'); if (input) input.value = '';
     genSyncAdvancedControls(); persistGenerateState(); genUpdateCostLabel();
 }
@@ -92,12 +96,23 @@ async function genUploadGuidance(input){
     if (!file) return;
     if (!_user) { requireLogin(); input.value = ''; return; }
     if (!ref) { showNotif('Add the first reference image before uploading guidance.', 'error'); input.value = ''; return; }
-    if (file.type !== 'image/png' || file.size > 50 * 1024 * 1024) { showNotif('Choose a transparent PNG under 50 MB.', 'error'); input.value = ''; return; }
+    try { await genSaveGuidanceFile(file,ref,_generateGuidanceType); }
+    catch(error) { showNotif(error.message || 'Guidance upload failed.', 'error'); }
+    finally { input.value=''; }
+}
+async function genSaveGuidanceFile(file,ref,type,documentState){
+    if (_genGuidanceUploadPending) throw new Error('Wait for the current layer to finish saving.');
+    if (!_user) { requireLogin(); throw new Error('Sign in to save this layer.'); }
+    if (file.type !== 'image/png' || file.size > 50 * 1024 * 1024) throw new Error('Choose a transparent PNG under 50 MB.');
+    if (!['markup','mask'].includes(type)) throw new Error('Choose Markup or Edit area first.');
+    const revision=_genGuidanceRevision, userId=_user.id;
     _genGuidanceUploadPending = true;
     genSyncAdvancedControls();
     try {
+        let preview='',width=0,height=0;
         const bitmap = await createImageBitmap(file);
         try {
+            width=bitmap.width;height=bitmap.height;
             if (bitmap.width * bitmap.height > 16777216) throw new Error('Guidance must contain no more than 16 megapixels.');
             if (ref.w && ref.h && (bitmap.width !== ref.w || bitmap.height !== ref.h)) throw new Error('Guidance must match the first reference image’s width and height.');
             const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height;
@@ -106,15 +121,40 @@ async function genUploadGuidance(input){
             let transparent = false;
             for (let i=3;i<rgba.length;i+=4) if (rgba[i] < 255) { transparent = true; break; }
             if (!transparent) throw new Error('Use a PNG with transparent pixels; keep the guidance separate from the reference image.');
+            if (typeof StudioGuidanceEditor !== 'undefined') preview=StudioGuidanceEditor.previewFromLayer(canvas,type);
         } finally { bitmap.close(); }
         const data = new FormData(); data.append('image',file); await attachScreenCopy(data,file);
         const response = await fetchT(`${API}/api/studio/upload`, { method:'POST',body:data }, 30000);
         const uploaded = await response.json();
         if (!response.ok || !uploaded.id || uploaded.error) throw new Error(friendlyGenError(uploaded.error || 'upload_failed'));
-        if (_generateRefs.find(Boolean)?.id !== ref.id) throw new Error('The first reference changed. Upload guidance for the current reference.');
-        _generateGuidance = { id:uploaded.id, referenceId:ref.id, name:file.name };
-    } catch (error) { showNotif(error.message || 'Guidance upload failed.', 'error'); }
-    finally { _genGuidanceUploadPending = false; input.value = ''; genSyncAdvancedControls(); persistGenerateState(); genUpdateCostLabel(); }
+        if (_generateRefs.find(Boolean)?.id !== ref.id || _user?.id !== userId || _genGuidanceRevision !== revision) throw new Error('The reference or guidance settings changed. Open the current reference and try again.');
+        _generateGuidanceType=type;
+        _generateGuidance = { id:uploaded.id, referenceId:ref.id, name:file.name, type,
+            url:uploaded.url || `${API}/api/studio/uploads/${encodeURIComponent(uploaded.id)}`, w:width,h:height,
+            preview, ...(documentState?{document:documentState}:{}) };
+    } finally { _genGuidanceUploadPending = false; genSyncAdvancedControls(); persistGenerateState(); genUpdateCostLabel(); }
+}
+function genAddGuidanceReference(){
+    const index=_generateRefs.findIndex(r=>!r);
+    if(index>=0)$('genSlotFile'+index)?.click();
+}
+function genOpenGuidanceEditor(type){
+    const ref=_generateRefs.find(Boolean);
+    if(!ref){genAddGuidanceReference();return;}
+    if(_genGuidanceUploadPending)return;
+    const caps=_GEN_MODEL_CAPS[genGetEffectiveModel()]||{};
+    const mode=['markup','mask'].includes(type)?type:_generateGuidanceType==='mask'||!caps.supportsMarkup?'mask':'markup';
+    if(mode==='markup'&&!caps.supportsMarkup){showNotif('Choose Sunburst or Flare to draw markup.','error');return;}
+    if(mode==='mask'&&_generateFormat==='gif'){showNotif('Choose PNG, JPEG or WebP to use an edit-area mask.','error');return;}
+    const saved=_generateGuidance?.referenceId===ref.id&&_generateGuidance.type===mode?_generateGuidance:null;
+    StudioGuidanceEditor.open({reference:ref,mode,allowMask:_generateFormat!=='gif',allowMarkup:!!caps.supportsMarkup,prompt:$('generatePrompt')?.value||'',
+        document:saved?.document,layerUrl:saved?.url || (saved?.id?`${API}/api/studio/uploads/${encodeURIComponent(saved.id)}`:null),
+        onApply:async(file,documentState,prompt)=>{
+            if(_generateRefs.find(Boolean)?.id!==ref.id)throw new Error('The first reference changed. Close this editor and reopen it.');
+            await genSaveGuidanceFile(file,ref,documentState.mode,documentState);
+            const field=$('generatePrompt');if(field){field.value=prompt;field.dispatchEvent(new Event('input',{bubbles:true}));}
+            showNotif(documentState.mode==='mask'?'Edit area attached. Ready when you are.':'Markup attached. Ready when you are.','success');
+        }});
 }
 function genSyncAdvancedControls(){
     const caps = _GEN_MODEL_CAPS[_generateModel] || {};
@@ -153,8 +193,19 @@ function genSyncAdvancedControls(){
     value('genGuidanceType',_generateGuidanceType);
     const selector=$('genGuidanceType');
     if(selector) Array.from(selector.options).forEach(option=>{option.disabled=(option.value==='markup'&&!effective.supportsMarkup)||(option.value==='mask'&&gif);});
-    show('genGuidanceUpload',_generateGuidanceType!=='none');
+    const activeGuidance=_generateGuidance?.type===_generateGuidanceType?_generateGuidance:null;
+    show('genGuidanceEmpty',!ref);show('genGuidanceWorkspace',!!ref);
+    show('genGuidanceUpload',!!ref);
+    if($('genGuidanceDraw')) {
+        $('genGuidanceDraw').textContent=activeGuidance?'Edit drawing':'Draw on image';
+        $('genGuidanceDraw').disabled=!ref||_genGuidanceUploadPending||(!effective.supportsMarkup&&gif);
+    }
+    if($('genGuidanceClear')) $('genGuidanceClear').disabled=!_generateGuidance||_genGuidanceUploadPending;
+    if($('genGuidanceReference')&&ref) $('genGuidanceReference').src=ref.url;
+    if($('genGuidanceOverlay')) { $('genGuidanceOverlay').src=activeGuidance?.preview||''; $('genGuidanceOverlay').style.display=activeGuidance?.preview?'':'none'; $('genGuidanceOverlay').style.opacity=_generateGuidanceType==='mask'?'.5':'1'; }
+    if($('genGuidancePreviewLabel')) $('genGuidancePreviewLabel').textContent=activeGuidance?(_generateGuidanceType==='mask'?'Edit area ready':'Markup ready'):'Draw on reference '+(_generateRefs.findIndex(Boolean)+1);
+    document.querySelectorAll('.gen-ref-draw').forEach(button=>{button.style.display=Number(button.dataset.slot)===_generateRefs.findIndex(Boolean)?'':'none';});
     if($('genGuidanceFile')) $('genGuidanceFile').disabled=!ref||_genGuidanceUploadPending;
-    if($('genGuidanceStatus')) $('genGuidanceStatus').textContent=_genGuidanceUploadPending?'Uploading…':_generateGuidance? _generateGuidance.name : ref?'No guidance layer selected.':'Add a reference image first.';
+    if($('genGuidanceStatus')) $('genGuidanceStatus').textContent=_genGuidanceUploadPending?'Saving layer…':activeGuidance? 'Layer attached to your first reference.':ref?'Draw directly on this reference. Your original stays unchanged.':'Add a reference image first.';
     if(typeof genSyncCreateCountUi==='function') genSyncCreateCountUi();
 }

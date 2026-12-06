@@ -4969,6 +4969,7 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
     input[type="range"]::-webkit-slider-thumb { width: 20px; height: 20px; }
 }
 </style>
+<link rel="stylesheet" href="assets/studio-guidance-editor.css?v=20261206-draw1">
 </head>
 <body>
 <div class="app">
@@ -5690,7 +5691,8 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
                 <span class="slot-num">1</span><span class="slot-plus">+</span><span class="slot-hint">Drop or click to add</span>
             </div>
             <div class="slot-filled" style="display:none">
-                <img id="genSlotImg0" onclick="openModal(this.src)">
+                <img id="genSlotImg0" onclick="_generateRefs.findIndex(Boolean)===0?genOpenGuidanceEditor():openModal(this.src)">
+                <button type="button" class="gen-ref-draw" data-slot="0" onclick="event.stopPropagation();genOpenGuidanceEditor()" title="Draw guidance on the first reference" style="display:none">✎ Draw</button>
                 <span class="slot-num-badge">1</span>
                 <button class="slot-remove" onclick="genRemoveSlot(0)">×</button>
             </div>
@@ -5701,7 +5703,8 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
                 <span class="slot-num">2</span><span class="slot-plus">+</span><span class="slot-hint">Drop or click to add</span>
             </div>
             <div class="slot-filled" style="display:none">
-                <img id="genSlotImg1" onclick="openModal(this.src)">
+                <img id="genSlotImg1" onclick="_generateRefs.findIndex(Boolean)===1?genOpenGuidanceEditor():openModal(this.src)">
+                <button type="button" class="gen-ref-draw" data-slot="1" onclick="event.stopPropagation();genOpenGuidanceEditor()" title="Draw guidance on the first reference" style="display:none">✎ Draw</button>
                 <span class="slot-num-badge">2</span>
                 <button class="slot-remove" onclick="genRemoveSlot(1)">×</button>
             </div>
@@ -5712,7 +5715,8 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
                 <span class="slot-num">3</span><span class="slot-plus">+</span><span class="slot-hint">Drop or click to add</span>
             </div>
             <div class="slot-filled" style="display:none">
-                <img id="genSlotImg2" onclick="openModal(this.src)">
+                <img id="genSlotImg2" onclick="_generateRefs.findIndex(Boolean)===2?genOpenGuidanceEditor():openModal(this.src)">
+                <button type="button" class="gen-ref-draw" data-slot="2" onclick="event.stopPropagation();genOpenGuidanceEditor()" title="Draw guidance on the first reference" style="display:none">✎ Draw</button>
                 <span class="slot-num-badge">3</span>
                 <button class="slot-remove" onclick="genRemoveSlot(2)">×</button>
             </div>
@@ -5723,7 +5727,8 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
                 <span class="slot-num">4</span><span class="slot-plus">+</span><span class="slot-hint">Drop or click to add</span>
             </div>
             <div class="slot-filled" style="display:none">
-                <img id="genSlotImg3" onclick="openModal(this.src)">
+                <img id="genSlotImg3" onclick="_generateRefs.findIndex(Boolean)===3?genOpenGuidanceEditor():openModal(this.src)">
+                <button type="button" class="gen-ref-draw" data-slot="3" onclick="event.stopPropagation();genOpenGuidanceEditor()" title="Draw guidance on the first reference" style="display:none">✎ Draw</button>
                 <span class="slot-num-badge">4</span>
                 <button class="slot-remove" onclick="genRemoveSlot(3)">×</button>
             </div>
@@ -5846,14 +5851,28 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
 
     <div class="sec generate-only" style="display:none">
         <div class="sec-label"><span class="icon">✎</span> EDIT GUIDANCE</div>
-        <select id="genGuidanceType" class="model-select" aria-label="Edit guidance" onchange="genSetGuidanceType(this.value)">
-            <option value="none">None</option><option value="markup">Markup — Circles and annotations</option><option value="mask">Mask — Transparent areas to edit</option>
-        </select>
-        <div id="genGuidanceUpload" style="display:none;margin-top:10px">
-            <input id="genGuidanceFile" type="file" accept="image/png" aria-label="Transparent PNG guidance layer" onchange="genUploadGuidance(this)">
-            <div id="genGuidanceStatus" class="hintline" role="status">Add a reference image first.</div>
-            <button type="button" class="size-btn" onclick="genClearGuidance()">Clear layer</button>
-            <div class="hintline">Upload a separate transparent PNG matching the first reference image’s dimensions. Describe how to use the annotations or masked area in your prompt.</div>
+        <div class="hintline">Show where to make a change on your first reference image.</div>
+        <div id="genGuidanceEmpty" class="gen-guidance-empty">Start with an image, then draw your instructions right on top.
+            <button type="button" class="size-btn gen-guidance-draw" onclick="genAddGuidanceReference()">＋ Add reference image</button>
+        </div>
+        <div id="genGuidanceWorkspace" style="display:none">
+            <button type="button" class="gen-guidance-preview" onclick="genOpenGuidanceEditor()" aria-label="Open reference drawing editor">
+                <img id="genGuidanceReference" alt="First reference"><img id="genGuidanceOverlay" alt="Guidance layer" style="display:none"><span id="genGuidancePreviewLabel">Draw on reference</span>
+            </button>
+
+            <div class="gen-guidance-actions">
+                <button type="button" id="genGuidanceDraw" class="size-btn gen-guidance-draw" onclick="genOpenGuidanceEditor()">Draw on image</button>
+                <button type="button" id="genGuidanceClear" class="size-btn" onclick="genClearGuidance()" disabled>Remove</button>
+            </div>
+            <div id="genGuidanceStatus" class="hintline" role="status">Draw directly on this reference. Your original stays unchanged.</div>
+            <details id="genGuidanceUpload" class="gen-guidance-import" style="display:none">
+                <summary>Advanced · import a layer</summary>
+            <select id="genGuidanceType" class="model-select" aria-label="Edit guidance" onchange="genSetGuidanceType(this.value)">
+                <option value="none">Off — prompt only</option><option value="markup">Markup — circles, arrows and labels</option><option value="mask">Edit area — paint where to change</option>
+            </select>
+                <input id="genGuidanceFile" type="file" accept="image/png" aria-label="Transparent PNG guidance layer" onchange="genUploadGuidance(this)">
+                <div class="hintline">Use a transparent PNG with the same dimensions as your first reference.</div>
+            </details>
         </div>
     </div>
 
@@ -7323,7 +7342,7 @@ function initViewport(){
     cam=new THREE.PerspectiveCamera(38,W/H,.1,100);
     cam.position.set(7,5.5,7); cam.lookAt(0,CY,0);
     ren=new THREE.WebGLRenderer({canvas:canv,antialias:true});
-    ren.setSize(W,H); ren.setPixelRatio(Math.min(devicePixelRatio,2));
+    ren.setSize(W,H,false); ren.setPixelRatio(Math.min(devicePixelRatio,2));
     scene.add(new THREE.GridHelper(12,24,0x222226,0x18181c));
     const ring=new THREE.Mesh(new THREE.TorusGeometry(R,.04,8,80),new THREE.MeshBasicMaterial({color:0xE8A917,transparent:true,opacity:.5}));
     ring.rotation.x=Math.PI/2; scene.add(ring);
@@ -7348,6 +7367,7 @@ function initViewport(){
     canv.addEventListener('pointerup',onUp);
     canv.addEventListener('pointerleave',onUp);
     updateScene(); requestAnimationFrame(loop);
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resizeCameraViewport).observe(canv);
 }
 function setViewportImage(url){
     new THREE.TextureLoader().load(url,tex=>{
@@ -7456,10 +7476,20 @@ function syncMobilePoseChips(){
         else c.classList.remove('active');
     }
 }
-window.addEventListener('resize',()=>{if(!canv||!ren)return;const W=canv.clientWidth,H=canv.clientHeight||200;cam.aspect=W/H;cam.updateProjectionMatrix();ren.setSize(W,H);});
+function resizeCameraViewport(){
+    if(!canv||!ren||!cam)return;
+    const W=canv.clientWidth,H=canv.clientHeight;
+    // Hidden mode panels measure 0×0. Keep the last valid drawing buffer
+    // until the Camera panel becomes visible again.
+    if(W<=0||H<=0)return;
+    cam.aspect=W/H;cam.updateProjectionMatrix();
+    ren.setSize(W,H,false);ren.render(scene,cam);
+}
+window.addEventListener('resize',resizeCameraViewport);
 </script>
 
-<script src="assets/studio-image-controls.js?v=20261206-countfix"></script>
+<script src="assets/studio-guidance-editor.js?v=20261206-draw1"></script>
+<script src="assets/studio-image-controls.js?v=20261206-draw1"></script>
 <script src="assets/studio-angle-agent.js?v=20261206-live"></script>
 <script>
 // ══════════════════════════════════════════════════
@@ -9818,6 +9848,7 @@ function setMode(mode, opts){
         b.classList.toggle('active', b.dataset.mode === mode);
     });
     document.querySelectorAll('.camera-only').forEach(el => el.style.display = mode === 'camera' ? '' : 'none');
+    if(mode === 'camera') requestAnimationFrame(resizeCameraViewport);
     document.querySelectorAll('.edit-only').forEach(el => el.style.display = mode === 'edit' ? '' : 'none');
     document.querySelectorAll('.batch-only').forEach(el => el.style.display = mode === 'batch' ? '' : 'none');
     // Generate mode shows its own dedicated panels (.generate-only) and
