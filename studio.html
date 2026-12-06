@@ -286,6 +286,9 @@ body{background:var(--black);color:var(--text);font-family:var(--font-body);font
     transition:border-color .12s
 }
 .size-input:focus{outline:none;border-color:var(--gold)}
+.generate-only .hintline{font-size:11px;line-height:1.5;color:var(--text-muted);margin-top:7px}
+#genAnimationSettings .size-label:not(:first-child),#genSvgSettings .size-label:not(:first-child){margin-top:12px}
+#genGuidanceFile{width:100%;font-size:11px;color:var(--text-muted)}
 
 /* Model dropdown — full-width <select> styled to match the dark
    chrome elsewhere in the studio. We use a native <select> rather
@@ -3538,6 +3541,9 @@ body.batch-qwen-engine .slider-row.qwen-pipeline-ctl:not(#rowUnchained):not(#row
 .av-bulk .av-agent-actions{margin-top:2px}
 .av-agent-input{width:100%;box-sizing:border-box;background:var(--surface-3);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--font-body);font-size:12px;padding:9px 10px;resize:vertical;outline:none;line-height:1.5}
 .av-agent-input:focus{border-color:var(--gold)}
+.av-agent-settings{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:10px}
+.av-agent-settings label{display:flex;flex-direction:column;gap:6px;flex:1;min-width:180px;color:var(--text-muted);font-size:12px}
+.av-agent-settings select{width:100%;font-size:12px;min-height:36px}
 .av-agent-actions{display:flex;align-items:center;gap:10px;margin-top:10px}
 .av-agent-status{font-family:var(--font-mono);font-size:11px;color:var(--text-muted)}
 .angle-views-row .avr-n{font-family:var(--font-mono);font-size:10px;color:var(--text-muted);text-align:right}
@@ -5725,12 +5731,30 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
     </div>
 
     <div class="sec generate-only" style="display:none">
-        <div class="sec-label"><span class="icon">🧠</span> IMAGE MODEL <span class="sec-label-count">GPT Image 2.5</span></div>
-        <select id="genModelSelect" class="model-select" onchange="genSetModel(this.value)">
-            <option value="gpt-image-2.5-sunburst" selected>☀ Sunburst — Best quality</option>
-            <option value="gpt-image-2.5-flare">⚡ Flare — Faster text-to-image</option>
-            <option value="gpt-image-2">↩ GPT Image 2 — Compatibility</option>
+        <div class="sec-label"><span class="icon">🧠</span> IMAGE MODEL <span class="sec-label-count" id="genModelVersion">GPT Image 2.6</span></div>
+        <select id="genModelSelect" class="model-select" aria-label="Image model" onchange="genSetModel(this.value)">
+            <optgroup label="Latest — GPT Image 2.6">
+                <option value="gpt-image-2.6-sunburst" selected>☀ Sunburst 2.6 — Detailed images &amp; edits</option>
+                <option value="gpt-image-2.6-flare">⚡ Flare 2.6 — Fast images &amp; edits</option>
+            </optgroup>
+            <optgroup label="Previous models">
+                <option value="gpt-image-2.5-sunburst">Sunburst 2.5</option>
+                <option value="gpt-image-2.5-flare">Flare 2.5</option>
+                <option value="gpt-image-2">GPT Image 2 — Compatibility</option>
+            </optgroup>
         </select>
+        <div id="genModelHint" class="hintline" role="status"></div>
+    </div>
+
+    <div class="sec generate-only" id="genComplexitySection" style="display:none">
+        <div class="sec-label"><span class="icon">🧩</span> COMPLEXITY</div>
+        <select id="genComplexity" class="model-select" aria-label="Image complexity" onchange="genSetComplexity(this.value)">
+            <option value="auto">Default — High</option>
+            <option value="low">Low — Focused changes</option>
+            <option value="medium">Medium — Balanced planning</option>
+            <option value="high">High — Detailed compositions</option>
+        </select>
+        <div class="hintline">Controls planning before rendering. Higher complexity can take longer; quality controls image detail separately.</div>
     </div>
 
     <div class="sec generate-only" style="display:none">
@@ -5743,6 +5767,7 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
             <button class="size-btn" data-size="2048x1152" onclick="genSetSize('2048x1152')" title="2048×1152">2K</button>
             <button class="size-btn" data-size="3840x2160" onclick="genSetSize('3840x2160')" title="3840×2160">4K</button>
         </div>
+        <div id="genGifSizeNote" class="hintline" style="display:none">GIF frame size is chosen automatically to fit the frame count.</div>
         <div id="genCustomSize" style="margin-top:9px">
             <div style="display:grid;grid-template-columns:minmax(0,1fr) 34px minmax(0,1fr);gap:7px;align-items:end">
                 <div><label class="size-label">WIDTH</label><input type="number" inputmode="numeric" id="genCustomW" min="256" max="3840" step="1" value="1024" class="size-input" oninput="genUpdateCustomSize()" onchange="genCommitCustomSize()"></div>
@@ -5770,6 +5795,27 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
             <button class="size-btn active" data-format="png" onclick="genSetFormat('png')">PNG</button>
             <button class="size-btn" data-format="jpeg" onclick="genSetFormat('jpeg')">JPEG</button>
             <button class="size-btn" data-format="webp" onclick="genSetFormat('webp')">WebP</button>
+            <button class="size-btn" data-format="gif" onclick="genSetFormat('gif')">GIF</button>
+            <button class="size-btn" data-format="svg" onclick="genSetFormat('svg')">SVG</button>
+        </div>
+        <div id="genPreviewFormatNote" class="hintline" style="display:none">GIF and SVG require provider preview access. Studio creates one per request; unavailable requests are refunded.</div>
+        <div id="genAnimationSettings" style="display:none;margin-top:10px">
+            <label class="size-label" for="genFrameCount">FRAMES</label>
+            <input id="genFrameCount" type="number" class="size-input" min="2" max="16" step="1" value="9" oninput="genUpdateAnimation(false)" onchange="genUpdateAnimation()">
+            <label class="size-label" for="genFrameDuration">MILLISECONDS PER FRAME</label>
+            <input id="genFrameDuration" type="number" class="size-input" min="20" max="2000" step="10" value="200" oninput="genUpdateAnimation(false)" onchange="genUpdateAnimation()">
+            <div id="genAnimationDuration" class="hintline">1.80 second loop</div>
+        </div>
+        <div id="genSvgSettings" style="display:none;margin-top:10px">
+            <label class="size-label" for="genSvgModel">SVG AUTHOR MODEL (OPTIONAL)</label>
+            <input id="genSvgModel" class="size-input" type="text" maxlength="100" placeholder="Provider default" oninput="genUpdateSvg()" onchange="genUpdateSvg()">
+            <label class="size-label" for="genSvgEffort">SVG AUTHOR REASONING</label>
+            <select id="genSvgEffort" class="model-select" onchange="genUpdateSvg()" disabled>
+                <option value="auto">Model default</option><option value="none">None</option><option value="minimal">Minimal</option>
+                <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
+                <option value="xhigh">XHigh</option><option value="max">Max</option>
+            </select>
+            <div class="hintline">Leave the author blank for automatic selection. A custom author requires provider access. Reasoning levels depend on that author. Includes a 500-token SVG author estimate; final cost is adjusted from reported usage.</div>
         </div>
         <div id="genCompression" style="display:none;margin-top:10px">
             <label class="size-label" style="display:flex;justify-content:space-between">
@@ -5795,6 +5841,19 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
         <div class="size-toggle">
             <button class="size-btn active" data-mod="auto" onclick="genSetModeration('auto')" title="Standard content filtering">Standard</button>
             <button class="size-btn disabled" data-mod="low" onclick="genSetModeration('low')" title="Pro only">Low · Pro</button>
+        </div>
+    </div>
+
+    <div class="sec generate-only" style="display:none">
+        <div class="sec-label"><span class="icon">✎</span> EDIT GUIDANCE</div>
+        <select id="genGuidanceType" class="model-select" aria-label="Edit guidance" onchange="genSetGuidanceType(this.value)">
+            <option value="none">None</option><option value="markup">Markup — Circles and annotations</option><option value="mask">Mask — Transparent areas to edit</option>
+        </select>
+        <div id="genGuidanceUpload" style="display:none;margin-top:10px">
+            <input id="genGuidanceFile" type="file" accept="image/png" aria-label="Transparent PNG guidance layer" onchange="genUploadGuidance(this)">
+            <div id="genGuidanceStatus" class="hintline" role="status">Add a reference image first.</div>
+            <button type="button" class="size-btn" onclick="genClearGuidance()">Clear layer</button>
+            <div class="hintline">Upload a separate transparent PNG matching the first reference image’s dimensions. Describe how to use the annotations or masked area in your prompt.</div>
         </div>
     </div>
 
@@ -7400,6 +7459,8 @@ function syncMobilePoseChips(){
 window.addEventListener('resize',()=>{if(!canv||!ren)return;const W=canv.clientWidth,H=canv.clientHeight||200;cam.aspect=W/H;cam.updateProjectionMatrix();ren.setSize(W,H);});
 </script>
 
+<script src="assets/studio-image-controls.js?v=20261206"></script>
+<script src="assets/studio-angle-agent.js?v=20261206"></script>
 <script>
 // ══════════════════════════════════════════════════
 //  app.js — MissingLink Studio (SaaS edition)
@@ -7804,6 +7865,20 @@ function friendlyGenError(code){
         // mid-flight, or OpenAI stalled past our ceiling).
         timeout_no_openai_response:
             'The image service didn\u2019t respond in time. Your tokens were refunded \u2014 please try again.',
+        unsupported_image_model: 'Choose a supported image model from the picker.',
+        image_model_unavailable: 'This image model is not available to the Studio provider account. Choose another model; your tokens were refunded.',
+        unsupported_image_format: 'This format is not supported by the selected model.',
+        image_format_unavailable: 'The provider has not enabled this output format for Studio. Choose PNG, JPEG, or WebP; your tokens were refunded.',
+        invalid_svg_reasoning: 'Choose a supported SVG reasoning level, or use the model default.',
+        invalid_image_settings: 'The provider rejected an advanced setting. Check the SVG author, reasoning level, or edit guidance and try again. Your tokens were refunded.',
+        guidance_not_owned: 'This guidance layer is no longer available. Upload it again.',
+        guidance_invalid_png: 'Use a transparent PNG guidance layer under 50 MB.',
+        guidance_size_mismatch: 'The guidance layer must match the first reference image’s dimensions.',
+        guidance_requires_transparency: 'The guidance PNG must contain transparent pixels.',
+        guidance_requires_reference: 'Add a reference image before using edit guidance.',
+        gif_mask_unsupported: 'GIF output supports markup guidance, but not masks.',
+        unsupported_image_markup: 'Choose Sunburst or Flare to use markup guidance.',
+        reference_requires_raster: 'Use a PNG, JPEG, or WebP version of this reference image.',
         openai_error:
             'The image service rejected the request. Try simplifying the prompt or lowering the quality, then retry.',
         terms_required:
@@ -11210,13 +11285,8 @@ async function runCreateAutoPrompt(){
 // Both persist to localStorage so a refresh doesn't wipe the user's
 // half-built generation setup.
 let _generateRefs = [null, null, null, null];
-// Model selection — three GPT Image variants exposed via the dropdown.
-// Default: gpt-image-2 (best quality, current behavior). Switching to
-// gpt-image-1-mini gives ~4× cheaper output for high-volume / draft
-// workflows; switching to gpt-image-1.5 enables transparent-background
-// PNG output (which gpt-image-2 doesn't support). The Background
-// section's Transparent button enables/disables based on this.
-let _generateModel = 'gpt-image-2.5-sunburst';
+// New sessions use the latest Sunburst. Explicit saved model choices remain.
+let _generateModel = 'gpt-image-2.6-sunburst';
 
 // Agent edit-model preference: 'auto' (agent decides), 'qwen', or 'gpt'.
 // Sent to /api/studio/agent-chat each turn; the worker turns it into a
@@ -11731,8 +11801,8 @@ function genClampValidSize(w, h){
     }
 
     const total = w * h;
-    if (total > 8_000_000) {
-        const scale = Math.sqrt(8_000_000 / total);
+    if (total > 8_294_400) {
+        const scale = Math.sqrt(8_294_400 / total);
         w *= scale; h *= scale;
     } else if (total < 700_000) {
         const scale = Math.sqrt(700_000 / total);
@@ -11741,6 +11811,9 @@ function genClampValidSize(w, h){
 
     w = Math.max(256, Math.min(3840, Math.round(w / 16) * 16));
     h = Math.max(256, Math.min(3840, Math.round(h / 16) * 16));
+    while (w*h > 8_294_400 || Math.max(w,h)/Math.min(w,h)>3) {
+        if(w>h) w-=16; else h-=16;
+    }
     return { w, h };
 }
 
@@ -11855,7 +11928,8 @@ function genSwapCustomSize(){
 function genSetQuality(q){
     const caps = _GEN_MODEL_CAPS[_generateModel];
     if ((q === 'xhigh' || q === 'max') && caps && !caps.supportsXHigh) return;
-    _generateQuality = q;
+    _generateQuality = ['low','medium','high','xhigh','max','auto'].includes(q) ? q : 'auto';
+    q = _generateQuality;
     document.querySelectorAll('.size-toggle .size-btn[data-quality]').forEach(b => {
         b.classList.toggle('active', b.dataset.quality === q);
     });
@@ -11866,72 +11940,64 @@ function genSetQuality(q){
 }
 
 function genSetFormat(f){
-    if (f === 'jpeg' && _generateBackground === 'transparent') genSetBackground('auto');
-    _generateFormat = f;
-    document.querySelectorAll('.size-toggle .size-btn[data-format]').forEach(b => {
-        b.classList.toggle('active', b.dataset.format === f);
-    });
-    // Compression slider is meaningless for PNG (lossless), hide it.
-    const c = $('genCompression');
-    if (c) c.style.display = f === 'png' ? 'none' : '';
+    if (!_GEN_MODEL_CAPS[_generateModel]?.formats.includes(f)) f='png';
+    if (!['png','webp'].includes(f) && _generateBackground==='transparent') genSetBackground('auto');
+    _generateFormat=f;
+    if (f==='gif') { _generateSize='auto'; genSyncSizeButtons(); }
+    document.querySelectorAll('.size-toggle .size-btn[data-format]').forEach(b=>b.classList.toggle('active',b.dataset.format===f));
+    genSyncAdvancedControls();
     persistGenerateState();
+    genUpdateCostLabel();
 }
 
 function genUpdateCompression(){
     const slider = $('genCompressionSlider');
     if (!slider) return;
-    _generateCompression = parseInt(slider.value, 10) || 85;
+    _generateCompression = genBoundNumber(slider.value, 85, 0, 100);
     const v = $('genCompressionVal');
     if (v) v.textContent = String(_generateCompression);
     persistGenerateState();
 }
 
-// Model capability matrix — what each GPT Image variant supports.
-// Used by genSetModel to enable/disable downstream controls (e.g.
-// the Transparent background button only on gpt-image-1.5) and by
-// the cost helper to swap in the right pricing anchors.
-//
-// supportsMultiRef: whether this model accepts multiple reference
-// images on /v1/images/edits. All GPT Image variants OpenAI exposes
-// today support up to 16 reference images per call (verified against
-// developers.openai.com — gpt-image-2's model page lists v1/images/edits
-// as a supported endpoint, the image-generation guide shows the TS
-// code example with a multi-image array on gpt-image-2, and the edit
-// reference page documents up to 16 images for the GPT Image family).
-// Encoded per-model so a future variant that drops multi-ref support
-// is caught automatically by the gate in doGenerateMode.
+// Capabilities verified against the Image API guide on 2026-12-06.
 const _GEN_MODEL_CAPS = {
+    'gpt-image-2.6-sunburst': {
+        supportsTransparent:true, supportsMultiRef:true, supportsEdits:true, supportsXHigh:true,
+        supportsComplexity:true, supportsMarkup:true, formats:['png','jpeg','webp','gif','svg'],
+        hint:'Latest Sunburst for detailed images and edits. Supports complexity, markup, GIF and SVG.',
+    },
+    'gpt-image-2.6-flare': {
+        supportsTransparent:true, supportsMultiRef:true, supportsEdits:true, supportsXHigh:true,
+        supportsComplexity:true, supportsMarkup:true, formats:['png','jpeg','webp','gif','svg'],
+        hint:'Latest Flare for fast image generation and reference-based edits.',
+    },
     'gpt-image-2.5-sunburst': {
-        supportsTransparent: true,
-        supportsMultiRef: true,
-        supportsEdits: true,
-        supportsXHigh: true,
-        hint: 'Best choice for detailed images and reference-based edits.',
+        supportsTransparent:true, supportsMultiRef:true, supportsEdits:true, supportsXHigh:true,
+        supportsMarkup:true, formats:['png','jpeg','webp'],
+        hint:'Previous Sunburst for existing workflows.',
     },
     'gpt-image-2.5-flare': {
-        supportsTransparent: true,
-        supportsMultiRef: true,
-        supportsEdits: false,
-        supportsXHigh: true,
-        editFallback: 'gpt-image-2.5-sunburst',
-        hint: 'Faster for text-only images. If you add reference images, Create automatically uses Sunburst.',
+        supportsTransparent:true, supportsMultiRef:true, supportsEdits:false, supportsXHigh:true,
+        supportsMarkup:true, formats:['png','jpeg','webp'], editFallback:'gpt-image-2.5-sunburst',
+        hint:'Previous Flare. Reference-image requests use Sunburst 2.5.',
     },
     'gpt-image-2': {
-        supportsTransparent: false,
-        supportsMultiRef: true,
-        supportsEdits: true,
-        supportsXHigh: false,
-        hint: 'Compatibility option for older workflows.',
+        supportsTransparent:false, supportsMultiRef:true, supportsEdits:true, supportsXHigh:false,
+        supportsMarkup:false, formats:['png','jpeg','webp'], hint:'Compatibility model for older workflows.',
     },
 };
 
 // Switch the active GPT Image model. Updates the dropdown's value if
 // it's out of sync (called from restore), updates the hint text below
 // the dropdown, refreshes the Transparent-background button's enabled
-// state (it's only valid on gpt-image-1.5), and re-prices.
+// state, advanced-format controls, and pricing.
 function genRefreshModelMeta(){
     const caps = _GEN_MODEL_CAPS[_generateModel];
     if (!caps) return;
+    const hint = $('genModelHint');
+    if (hint) hint.textContent = caps.hint;
+    if ($('genModelVersion')) $('genModelVersion').textContent = _generateModel.includes('2.6') ? 'GPT Image 2.6' : _generateModel.includes('2.5') ? 'GPT Image 2.5' : 'GPT Image 2';
+    genSyncAdvancedControls();
 }
 
 function genGetEffectiveModel(){
@@ -11943,9 +12009,12 @@ function genGetEffectiveModel(){
 }
 
 function genSetModel(m){
-    if (!_GEN_MODEL_CAPS[m]) m = 'gpt-image-2.5-sunburst';
+    if (!Object.hasOwn(_GEN_MODEL_CAPS,m)) m = 'gpt-image-2.6-sunburst';
     _generateModel = m;
     const caps = _GEN_MODEL_CAPS[m];
+    if (!caps.formats.includes(_generateFormat)) _generateFormat='png';
+    if (_generateGuidanceType==='markup' && !caps.supportsMarkup) _generateGuidanceType='none';
+    genSetFormat(_generateFormat);
     const sel = $('genModelSelect');
     if (sel && sel.value !== m) sel.value = m;
     const hint = $('genModelHint');
@@ -11966,25 +12035,28 @@ function genSetModel(m){
     }
     document.querySelectorAll('.size-toggle .size-btn[data-quality="xhigh"], .size-toggle .size-btn[data-quality="max"]').forEach(btn => {
         btn.classList.toggle('disabled', !caps.supportsXHigh);
+        btn.disabled = !caps.supportsXHigh;
     });
     if (!caps.supportsXHigh && (_generateQuality === 'xhigh' || _generateQuality === 'max')) {
         genSetQuality('auto');
     }
     if (typeof genUpdateCounter === 'function') genUpdateCounter();
+    genRefreshModelMeta();
     persistGenerateState();
     if (typeof genUpdateCostLabel === 'function') genUpdateCostLabel();
 }
 
 // Background opaque/auto/transparent. Transparent is only honored when
-// the active model supports it (gpt-image-1.5). For the other models
+// the active model and output format support it. For other combinations
 // the chip stays disabled in the UI; this function defends in depth
 // by no-op'ing if anyone calls it programmatically with a value the
 // current model can't handle.
 function genSetBackground(b){
+    if (!['auto','opaque','transparent'].includes(b)) b='auto';
     if (b === 'transparent') {
         const caps = _GEN_MODEL_CAPS[_generateModel];
         if (!caps || !caps.supportsTransparent) return;  // model can't honor it
-        if (_generateFormat === 'jpeg') genSetFormat('png');
+        if (!['png','webp'].includes(_generateFormat)) genSetFormat('png');
     }
     _generateBackground = b;
     document.querySelectorAll('.size-toggle .size-btn[data-bg]').forEach(btn => {
@@ -12059,13 +12131,13 @@ function genSyncCreateCountUi(){
 }
 function genSetCount(n){
     const slider = $('genCountSlider');
-    if (slider) slider.value = String(Math.max(1, Math.min(4, parseInt(n, 10) || 1)));
+    if (slider) slider.value = String(Math.max(1, Math.min(genMaxCount(), parseInt(n, 10) || 1)));
     genUpdateCount();
 }
 function genUpdateCount(){
     const slider = $('genCountSlider');
     if (!slider) return;
-    _generateCount = Math.max(1, Math.min(4, parseInt(slider.value, 10) || 1));
+    _generateCount = Math.max(1, Math.min(genMaxCount(), parseInt(slider.value, 10) || 1));
     genSyncCreateCountUi();
     genUpdateCostLabel();
     persistGenerateState();
@@ -12091,11 +12163,13 @@ function genUpdateCount(){
 // outputs don't drop below the 1024² baseline. Safety markup 1.15×
 // covers input tokens + minor pricing volatility. Round up to nearest 5.
 const _GEN_MODEL_PRICING = {
-    // Reservation anchors only. GPT Image 2.5 is billed by returned token
+    // Reservation anchors only. Sunburst and Flare are billed by returned token
     // usage; OpenAI explicitly notes GPT Image 2's calculator does not
     // estimate 2.5 consumption. The worker reconciles this reserve against
     // response.usage when available. xhigh/max use intentionally conservative
     // reserve multipliers so the account normally has enough balance.
+    'gpt-image-2.6-sunburst': { low: 0.006, medium: 0.053, high: 0.211, xhigh: 0.370, max: 0.530, auto: 0.090 },
+    'gpt-image-2.6-flare':    { low: 0.006, medium: 0.053, high: 0.211, xhigh: 0.370, max: 0.530, auto: 0.090 },
     'gpt-image-2.5-sunburst': { low: 0.006, medium: 0.053, high: 0.211, xhigh: 0.370, max: 0.530, auto: 0.090 },
     'gpt-image-2.5-flare':    { low: 0.006, medium: 0.053, high: 0.211, xhigh: 0.370, max: 0.530, auto: 0.090 },
     'gpt-image-2':            { low: 0.006, medium: 0.053, high: 0.211, auto: 0.053 },
@@ -12106,7 +12180,7 @@ const _GEN_SAFETY = 1.15;
 const _GEN_ROUND = 5;
 const _GEN_REF_USD = 0.010;
 function genTokenCostFor(size, quality, model){
-    const m = _GEN_MODEL_PRICING[model] ? model : 'gpt-image-2.5-sunburst';
+    const m = Object.hasOwn(_GEN_MODEL_PRICING, model) ? model : 'gpt-image-2.6-sunburst';
     let px = 1024 * 1024;
     if (size && size !== 'auto') {
         const match = String(size).match(/^(\d+)x(\d+)$/);
@@ -12126,10 +12200,11 @@ function genTokenCostFor(size, quality, model){
 // Mirrors gptImageRequestCost on the worker. Used by the cost label so
 // the user sees the exact figure that will be deducted.
 function genRequestTokenCost(size, quality, model, n, refCount){
-    const perOutput = genTokenCostFor(size, quality, model);
-    const refsUsd = Math.max(0, refCount) * _GEN_REF_USD;
-    const refsTokens = Math.ceil(refsUsd / _GEN_TOKEN_DOLLAR / _GEN_ROUND) * _GEN_ROUND;
-    return perOutput * Math.max(1, n) + refsTokens;
+    const perOutput=genTokenCostFor(size,quality,model);
+    const guidance=genGetAdvancedPayload().guidance_image_id ? 1 : 0;
+    const refsTokens=Math.ceil((Math.max(0,refCount)+guidance)*_GEN_REF_USD/_GEN_TOKEN_DOLLAR/_GEN_ROUND)*_GEN_ROUND;
+    const base=perOutput*Math.max(1,Math.min(genMaxCount(),n))+refsTokens;
+    return _generateFormat==='gif' ? base*_generateFrameCount : _generateFormat==='svg' ? base+500 : base;
 }
 
 // Refresh the visible cost line under the CREATE button. Cost reflects
@@ -12159,6 +12234,7 @@ function genUpdateCostLabel(){
 // mode → "WxH" from the custom inputs (already validated by
 // genUpdateCustomSize); preset mode → the preset string directly.
 function genGetEffectiveSize(){
+    if (_generateFormat==='gif') return 'auto';
     if (_generateSize === 'custom') return `${_generateCustomW}x${_generateCustomH}`;
     if (_generateSize === 'auto' && _generateRefs.some(Boolean)) {
         return `${_generateCustomW}x${_generateCustomH}`;
@@ -12173,6 +12249,7 @@ function persistGenerateState(){
         markStageOwner();
         localStorage.setItem('studio_generate_state', JSON.stringify({
             refs: _generateRefs,
+            ...genAdvancedState(),
             model: _generateModel,
             size: _generateSize,
             customW: _generateCustomW,
@@ -12237,19 +12314,20 @@ function restoreGenerateState(){
         const raw = localStorage.getItem('studio_generate_state');
         if (!raw) return;
         const d = JSON.parse(raw);
+        genRestoreAdvancedState(d);
         if (Array.isArray(d.refs) && d.refs.length === 4) {
             _generateRefs = d.refs.map(r => r || null);
             for (let i = 0; i < 4; i++) renderGenSlot(i);
             genUpdateCounter();
         }
-        if (typeof d.model === 'string' && _GEN_MODEL_CAPS[d.model]) {
+        if (typeof d.model === 'string' && Object.hasOwn(_GEN_MODEL_CAPS,d.model)) {
             _generateModel = d.model;
         }
         // Migrate removed 1.x choices to the current default. Preserve the
         // explicit GPT Image 2 rollback option and either GPT Image 2.5 model.
-        if (!_GEN_MODEL_CAPS[_generateModel]) _generateModel = 'gpt-image-2.5-sunburst';
+        if (!Object.hasOwn(_GEN_MODEL_CAPS,_generateModel)) _generateModel = 'gpt-image-2.6-sunburst';
         if (d.model === 'gpt-image-1.5' || d.model === 'gpt-image-1-mini') {
-            _generateModel = 'gpt-image-2.5-sunburst';
+            _generateModel = 'gpt-image-2.6-sunburst';
         }
         if (typeof d.customW === 'number') _generateCustomW = d.customW;
         if (typeof d.customH === 'number') _generateCustomH = d.customH;
@@ -12262,7 +12340,7 @@ function restoreGenerateState(){
         if (typeof d.sizeUserSet === 'boolean') _generateSizeUserSet = d.sizeUserSet;
         if (typeof d.quality === 'string') _generateQuality = d.quality;
         if (typeof d.format === 'string') _generateFormat = d.format;
-        if (typeof d.compression === 'number') _generateCompression = d.compression;
+        if (typeof d.compression === 'number') _generateCompression = genBoundNumber(d.compression,85,0,100);
         if (typeof d.background === 'string') {
             // Restore transparent only if the restored model can honor it.
             // Otherwise snap to auto so we don't fail upstream.
@@ -12374,6 +12452,8 @@ async function doGenerateMode(_autoRetried, _lockHeld){
     }
     try {
     if (!_user) { requireLogin(); return; }
+    const settingsError = genValidateAdvancedSettings();
+    if (settingsError) { showNotif(settingsError,'error'); return; }
     const promptEl = $('generatePrompt');
     const prompt = (promptEl && promptEl.value || '').trim();
     if (!prompt) {
@@ -12615,9 +12695,10 @@ async function doGenerateMode(_autoRetried, _lockHeld){
             size: genGetEffectiveSize(),
             quality: _generateQuality,
             output_format: _generateFormat,
-            output_compression: _generateFormat === 'png' ? null : _generateCompression,
+            output_compression: ['jpeg','webp'].includes(_generateFormat) ? _generateCompression : null,
+            ...genGetAdvancedPayload(),
             background: _generateBackground,
-            moderation: 'auto', // server also enforces this; keep client honest
+            moderation: _generateModeration === 'low' && canUseLowModerationUi() ? 'low' : 'auto',
             job_id: synthJobId,
             telemetry: window.mlActivityContext ? window.mlActivityContext() : null,
         };
@@ -12639,7 +12720,7 @@ async function doGenerateMode(_autoRetried, _lockHeld){
                 //   plain + high → 240s
                 //   plain + other → 120s
                 // Frontend adds 30s buffer to each.
-            }, refIds.length
+            }, ['gif','svg'].includes(_generateFormat) ? 1_260_000 : refIds.length
                 ? (['high','xhigh','max'].includes(_generateQuality) ? 510_000 : 270_000)
                 : (['high','xhigh','max'].includes(_generateQuality) ? 390_000 : 150_000), ctrl.signal);
         let d = await r.json();
@@ -12669,7 +12750,7 @@ async function doGenerateMode(_autoRetried, _lockHeld){
                     : (res0.url ? [{ id: res0.upload_id, url: res0.url, w: res0.w, h: res0.h, filename: (res0.upload_id || 'img') + '.png' }] : []);
                 d = { ok: true, images: imgs0, tokens_remaining: d.tokens_remaining };
             } else {
-            const deadline = Date.now() + (refIds.length
+            const deadline = Date.now() + (['gif','svg'].includes(_generateFormat) ? 1_290_000 : refIds.length
                 ? (['high','xhigh','max'].includes(_generateQuality) ? 540_000 : 300_000)
                 : (['high','xhigh','max'].includes(_generateQuality) ? 420_000 : 180_000));
             let jd = null;
@@ -17576,7 +17657,8 @@ function _angleViewsRenderRows(shots){
         '</div>' +
         '<div id="avTabAgent" style="display:none">' +
             '<div class="angle-views-note">Describe a change \u2014 the AI rewrites every view\u2019s prompt (and cameras when needed). Review on Views, then Save.</div>' +
-            '<textarea id="avAgentInstructions" class="av-agent-input" rows="4" ' +
+            avAgentControlsHtml() +
+            '<textarea id="avAgentInstructions" class="av-agent-input" rows="4" maxlength="3000" oninput="avAgentUpdateCostHint()" ' +
                 'placeholder="e.g. battle-worn armor, torn cloak \u2014 or: make each view a different party member"></textarea>' +
             '<div class="av-agent-actions">' +
                 '<button type="button" class="ems-btn active" id="avAgentGo" onclick="generateAnglePrompts()">\u2728 Apply</button>' +
@@ -17605,6 +17687,7 @@ function _angleViewsRenderRows(shots){
     if (keepInstr) { const t = body.querySelector('#avAgentInstructions'); if (t) t.value = keepInstr; }
     { const m = body.querySelector('#avBulkMode'); if (m && keepBulkMode) m.value = keepBulkMode; }
     { const x = body.querySelector('#avBulkText'); if (x && keepBulkText) x.value = keepBulkText; }
+    avAgentRestoreSettings();
     if (keepTab !== 'views') _avSwitchTab(keepTab);
 }
 
@@ -17617,6 +17700,7 @@ function _avSwitchTab(which){
     const a = body.querySelector('#avTabAgent');
     if (v) v.style.display = which === 'views' ? '' : 'none';
     if (a) a.style.display = which === 'agent' ? '' : 'none';
+    if (which === 'agent') avAgentUpdateCostHint();
 }
 
 // Agent tab → per-view prompt revision. Reads the CURRENT form (selects
@@ -17816,12 +17900,13 @@ async function generateAnglePrompts(){
             // image_id: the camera input image, so the model can ground
             // prompts in what the subject actually looks like. Optional —
             // the endpoint degrades to text-only when absent.
-            body: JSON.stringify({ instructions, views, image_id: imageId || undefined }),
-        }, 60000);
+            body: JSON.stringify({ instructions, views, image_id: imageId || undefined, ...avAgentReadSettings() }),
+        }, 270000);
         if (r.status === 401) { requireLogin(); return; }
-        if (r.status === 402) { showNotif('Not enough tokens for AI prompt generation.', 'error'); return; }
         const d = await r.json();
-        if (!d || !d.ok) throw new Error((d && d.error) || 'generation_failed');
+        if (r.status === 402) { showNotif('Not enough tokens: this agent request reserves ' + (d.need || 'the displayed number of') + ' tokens.', 'error'); return; }
+        if (!d || !d.ok) throw new Error((d && (d.message || d.error)) || 'generation_failed');
+        if (typeof d.tokens_remaining === 'number' && _user) { _user.tokens = d.tokens_remaining; const tc = $('tokenCount'); if (tc) tc.textContent = d.tokens_remaining; }
         // Preferred shape: views[{prompt,az,el,dist}]. Legacy fallback:
         // prompts[string] (camera settings untouched).
         let applied;
@@ -20203,7 +20288,7 @@ async function _runGptEditShot(slotIdx){
                 image_ids: p.image_ids,
                 batch_id: p.batch_id,
                 source: 'create',
-                model: 'gpt-image-2.5-sunburst',
+                model: 'gpt-image-2.6-sunburst',
                 telemetry: window.mlActivityContext ? window.mlActivityContext() : null,
             }),
         }, 120000);
@@ -24291,7 +24376,7 @@ async function _agentGenerateFrame({ prompt, size, refIds, label, caption }){
             method: 'POST', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 prompt, source: 'agent', n: 1,
-                model: 'gpt-image-2.5-sunburst',
+                model: 'gpt-image-2.6-sunburst',
                 size: size || '1024x1024',
                 reference_image_ids: refs,
                 telemetry: window.mlActivityContext ? window.mlActivityContext() : null,
@@ -24312,7 +24397,7 @@ async function _agentGenerateFrame({ prompt, size, refIds, label, caption }){
             fname: img.filename,
             selected: false,
             _genPrompt: prompt,
-            _genModel: (d.result && d.result.model) || 'gpt-image-2.5-sunburst',
+            _genModel: (d.result && d.result.model) || 'gpt-image-2.6-sunburst',
             _genReferences: refs,
         };
         if (typeof _aiSelectedCache === 'undefined' || !_aiSelectedCache) window._aiSelectedCache = { captions: {} };
@@ -24553,7 +24638,7 @@ const AGENT_TOOL_HANDLERS = {
                     // Originates from the AI AGENT's tool call — recorded
                     // so the admin view can tell it apart from Create.
                     source: 'agent',
-                    model: 'gpt-image-2.5-sunburst',
+                    model: 'gpt-image-2.6-sunburst',
                     n: 1,
                     // UI size override: when the user has W/H set in the
                     // sidebar, that intent WINS over the model's size pick —
@@ -24602,7 +24687,7 @@ const AGENT_TOOL_HANDLERS = {
                 fname: img.filename,
                 selected: false,
                 _genPrompt: args.prompt,
-                _genModel: (d.result && d.result.model) || 'gpt-image-2.5-sunburst',
+                _genModel: (d.result && d.result.model) || 'gpt-image-2.6-sunburst',
                 _genReferences: refIds,
             };
             // Mirror into _aiSelectedCache.captions so _agentBatchState
@@ -24895,7 +24980,7 @@ const AGENT_TOOL_HANDLERS = {
                 // Use the singular `image_id` field — the worker accepts
                 // either, but the singular form makes the per-image
                 // semantics unambiguous.
-                body: JSON.stringify({ prompt: args.prompt, image_id: args.image_id, source: 'agent', model: 'gpt-image-2.5-sunburst', telemetry: window.mlActivityContext ? window.mlActivityContext() : null }),
+                body: JSON.stringify({ prompt: args.prompt, image_id: args.image_id, source: 'agent', model: 'gpt-image-2.6-sunburst', telemetry: window.mlActivityContext ? window.mlActivityContext() : null }),
             }, 130_000);
             const d = await r.json();
             if (!d.ok) throw new Error(d.detail || d.error || 'image_edit_failed');
