@@ -5185,7 +5185,7 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
          (generate) mode and the SDXL sub-view so the user can flip back. -->
     <div class="sec create-engine-sec" id="createEngineSec" style="display:none">
         <div class="mode-toggle create-engine-toggle">
-            <button class="mode-btn active" id="createEngineGpt" onclick="createSetEngine('gpt')" title="Generate with GPT image">GPT</button>
+            <button class="mode-btn active" id="createEngineGpt" onclick="createSetEngine('gpt')" title="Generate with OpenAI or Google image models">Cloud models</button>
             <button class="mode-btn" id="createEngineSdxl" onclick="createSetEngine('sdxl')" title="SDXL Studio — custom checkpoints, LoRAs, txt2img / img2img / inpaint">SDXL</button>
         </div>
     </div>
@@ -5742,7 +5742,11 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
                 <option value="gpt-image-2.6-sunburst" selected>☀ Sunburst 2.6 — Detailed images &amp; edits</option>
                 <option value="gpt-image-2.6-flare">⚡ Flare 2.6 — Fast images &amp; edits</option>
             </optgroup>
-            <optgroup label="Previous models">
+            <optgroup label="Google">
+                <option value="gemini-nano-banana-2.1">🍌 Nano Banana 2.1 — Images &amp; edits</option>
+                <option value="gemini-3-pro-image">🍌 Nano Banana Pro — Detailed compositions</option>
+            </optgroup>
+            <optgroup label="Previous OpenAI models">
                 <option value="gpt-image-2.5-sunburst">Sunburst 2.5</option>
                 <option value="gpt-image-2.5-flare">Flare 2.5</option>
                 <option value="gpt-image-2">GPT Image 2 — Compatibility</option>
@@ -5762,7 +5766,32 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
         <div class="hintline">Controls planning before rendering. Higher complexity can take longer; quality controls image detail separately.</div>
     </div>
 
-    <div class="sec generate-only" style="display:none">
+    <div class="sec generate-only" id="genGoogleSizeSection" style="display:none">
+        <div class="sec-label"><span class="icon">📐</span> OUTPUT SIZE <span class="sec-label-count">Google</span></div>
+        <label class="size-label" for="genGoogleAspect">ASPECT RATIO</label>
+        <select id="genGoogleAspect" class="model-select" onchange="genUpdateGoogleSettings()">
+            <option value="auto">Auto — match reference or square</option>
+            <option value="1:1">1:1 · Square</option><option value="2:3">2:3 · Portrait</option><option value="3:2">3:2 · Landscape</option>
+            <option value="3:4">3:4</option><option value="4:3">4:3</option><option value="4:5">4:5</option><option value="5:4">5:4</option>
+            <option value="9:16">9:16 · Vertical</option><option value="16:9">16:9 · Widescreen</option><option value="21:9">21:9 · Cinematic</option>
+            <option value="1:4">1:4</option><option value="4:1">4:1</option><option value="1:8">1:8</option><option value="8:1">8:1</option>
+        </select>
+        <label class="size-label" for="genGoogleResolution">RESOLUTION</label>
+        <select id="genGoogleResolution" class="model-select" onchange="genUpdateGoogleSettings()">
+            <option value="1K">1K · Standard</option><option value="2K">2K · More detail</option><option value="4K">4K · Maximum resolution</option>
+        </select>
+        <div id="genGoogleSizeHint" class="hintline" role="status"></div>
+        <div class="hintline">PNG images with Google's standard content filtering. Add references to edit or combine images.</div>
+    </div>
+    <div class="sec generate-only" id="genGoogleThinkingSection" style="display:none">
+        <div class="sec-label"><span class="icon">🧠</span> THINKING EFFORT</div>
+        <select id="genGoogleThinking" class="model-select" aria-label="Google thinking effort" onchange="genUpdateGoogleSettings()">
+            <option value="auto">Default · Medium</option><option value="minimal">Minimal · Faster</option>
+            <option value="medium">Medium · Balanced</option><option value="high">High · More planning</option>
+        </select>
+        <div class="hintline">More planning can improve complex edits and takes longer.</div>
+    </div>
+    <div class="sec generate-only" id="genPixelSizeSection" style="display:none">
         <div class="sec-label"><span class="icon">📐</span> OUTPUT SIZE <span class="sec-label-count">up to 4K</span></div>
         <div class="size-toggle">
             <button class="size-btn active" data-size="auto" onclick="genSetSize('auto')" title="Match a reference image, or let the model choose when there are no references">Auto</button>
@@ -5784,7 +5813,7 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
         <div id="genSizeStatus" class="hintline" role="status">Auto — the model chooses the output dimensions.</div>
     </div>
 
-    <div class="sec generate-only" style="display:none">
+    <div class="sec generate-only" id="genQualitySection" style="display:none">
         <div class="sec-label"><span class="icon">⭐</span> QUALITY</div>
         <div class="size-toggle">
             <button class="size-btn" data-quality="low" onclick="genSetQuality('low')" title="Fastest and lowest cost">Low</button>
@@ -5796,7 +5825,7 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
         </div>
     </div>
 
-    <div class="sec generate-only" style="display:none">
+    <div class="sec generate-only" id="genFormatSection" style="display:none">
         <div class="sec-label"><span class="icon">📦</span> FORMAT</div>
         <div class="size-toggle">
             <button class="size-btn active" data-format="png" onclick="genSetFormat('png')">PNG</button>
@@ -5834,7 +5863,7 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
         </div>
     </div>
 
-    <div class="sec generate-only" style="display:none">
+    <div class="sec generate-only" id="genBackgroundSection" style="display:none">
         <div class="sec-label"><span class="icon">🌫️</span> BACKGROUND</div>
         <div class="size-toggle">
             <button class="size-btn active" data-bg="auto" onclick="genSetBackground('auto')" title="Let MissingLink choose">Auto</button>
@@ -5843,7 +5872,7 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
         </div>
     </div>
 
-    <div class="sec generate-only" style="display:none">
+    <div class="sec generate-only" id="genModerationSection" style="display:none">
         <div class="sec-label"><span class="icon">🛡️</span> CONTENT FILTER</div>
         <div class="size-toggle">
             <button class="size-btn active" data-mod="auto" onclick="genSetModeration('auto')" title="Standard content filtering">Standard</button>
@@ -7492,9 +7521,9 @@ window.addEventListener('resize',resizeCameraViewport);
 </script>
 
 <script src="assets/studio-guidance-editor.js?v=20261206-draw1"></script>
-<script src="assets/studio-image-controls.js?v=20261206-draw1"></script>
+<script src="assets/studio-image-controls.js?v=20261207-google1"></script>
 <script src="assets/studio-angle-agent.js?v=20261206-live"></script>
-<script src="assets/studio-create-jobs.js?v=20261207-jobs1"></script>
+<script src="assets/studio-create-jobs.js?v=20261207-google1"></script>
 <script>
 // ══════════════════════════════════════════════════
 //  app.js — MissingLink Studio (SaaS edition)
@@ -7901,6 +7930,25 @@ function friendlyGenError(code){
             'The image service didn\u2019t respond in time. Your tokens were refunded \u2014 please try again.',
         unsupported_image_model: 'Choose a supported image model from the picker.',
         image_model_unavailable: 'This image model is not available to the Studio provider account. Choose another model; your tokens were refunded.',
+        google_not_configured: 'Google image generation is not configured yet.',
+        google_billing_required: 'Google API credits are unavailable. Your MissingLink tokens were refunded.',
+        google_rate_limited: 'Google’s request limit was reached. Try again shortly; your tokens were refunded.',
+        google_access_denied: 'The Google API key cannot access this model. Your tokens were refunded.',
+        google_invalid_request: 'Google could not accept these settings. Try another aspect ratio or resolution; your tokens were refunded.',
+        google_generation_failed: 'Google could not finish this image. Try again; your tokens were refunded.',
+        google_generation_incomplete: 'Google returned an incomplete result. Your tokens were refunded.',
+        google_generation_timeout: 'Google took too long to respond. Your tokens were refunded.',
+        google_no_image_returned: 'Google returned no image. Try revising the prompt; your tokens were refunded.',
+        google_references_too_large: 'Google accepts up to 14 MB of reference images and markup per request. Use smaller reference files.',
+        google_reference_limit: 'Google accepts up to 14 reference images including the markup layer.',
+        google_mask_unsupported: 'Use drawn markup with Google; edit-area masks require an OpenAI model.',
+        google_size_requires_aspect_ratio: 'Choose a Google aspect ratio and resolution instead of pixel dimensions.',
+        unsupported_google_aspect_ratio: 'Choose an aspect ratio supported by this Google model.',
+        unsupported_google_resolution: 'Choose 1K, 2K or 4K resolution.',
+        unsupported_google_thinking: 'Choose a supported thinking level, or use the model default.',
+        google_transparency_unsupported: 'Google does not support transparent output. Choose an OpenAI model for transparency.',
+        google_invalid_image_output: 'Google returned an unreadable image. Your tokens were refunded.',
+        google_edit_use_create: 'Choose a Google model in Create and add the image as a reference to edit it.',
         unsupported_image_format: 'This format is not supported by the selected model.',
         image_format_unavailable: 'The provider has not enabled this output format for Studio. Choose PNG, JPEG, or WebP; your tokens were refunded.',
         invalid_svg_reasoning: 'Choose a supported SVG reasoning level, or use the model default.',
@@ -11983,6 +12031,7 @@ function genSwapCustomSize(){
 
 function genSetQuality(q){
     const caps = _GEN_MODEL_CAPS[_generateModel];
+    if (genIsGoogle()) q='auto';
     if ((q === 'xhigh' || q === 'max') && caps && !caps.supportsXHigh) return;
     _generateQuality = ['low','medium','high','xhigh','max','auto'].includes(q) ? q : 'auto';
     q = _generateQuality;
@@ -12018,6 +12067,16 @@ function genUpdateCompression(){
 
 // Capabilities verified against the Image API guide on 2026-12-06.
 const _GEN_MODEL_CAPS = {
+    'gemini-nano-banana-2.1': {
+        provider:'google', supportsMultiRef:true, supportsEdits:true, supportsMarkup:true, formats:['png'],
+        aspectRatios:[..._GEN_GOOGLE_RATIOS,'1:4','4:1','1:8','8:1'], thinkingLevels:['minimal','medium','high'],
+        hint:'Google’s latest Nano Banana. Generate images, combine references or follow drawn instructions. Supports 1K, 2K and 4K.',
+    },
+    'gemini-3-pro-image': {
+        provider:'google', supportsMultiRef:true, supportsEdits:true, supportsMarkup:true, formats:['png'],
+        aspectRatios:_GEN_GOOGLE_RATIOS, thinkingLevels:[],
+        hint:'Google Nano Banana Pro for detailed compositions and reference edits. Thinking is automatic. Supports 1K, 2K and 4K.',
+    },
     'gpt-image-2.6-sunburst': {
         supportsTransparent:true, supportsMultiRef:true, supportsEdits:true, supportsXHigh:true,
         supportsComplexity:true, supportsMarkup:true, formats:['png','jpeg','webp','gif','svg'],
@@ -12053,7 +12112,7 @@ function genRefreshModelMeta(){
     if (!caps) return;
     const hint = $('genModelHint');
     if (hint) hint.textContent = caps.hint;
-    if ($('genModelVersion')) $('genModelVersion').textContent = _generateModel.includes('2.6') ? 'GPT Image 2.6' : _generateModel.includes('2.5') ? 'GPT Image 2.5' : 'GPT Image 2';
+    if ($('genModelVersion')) $('genModelVersion').textContent = genIsGoogle() ? 'Google' : _generateModel.includes('2.6') ? 'GPT Image 2.6' : _generateModel.includes('2.5') ? 'GPT Image 2.5' : 'GPT Image 2';
     genSyncAdvancedControls();
 }
 
@@ -12069,6 +12128,7 @@ function genSetModel(m){
     if (!Object.hasOwn(_GEN_MODEL_CAPS,m)) m = 'gpt-image-2.6-sunburst';
     _generateModel = m;
     const caps = _GEN_MODEL_CAPS[m];
+    if (genIsGoogle()) { _generateQuality='auto'; _generateBackground='auto'; _generateModeration='auto'; }
     if (!caps.formats.includes(_generateFormat)) _generateFormat='png';
     if (_generateGuidanceType==='markup' && !caps.supportsMarkup) _generateGuidanceType='none';
     genSetFormat(_generateFormat);
@@ -12265,7 +12325,9 @@ function genTokenCostFor(size, quality, model){
 // the user sees the exact figure that will be deducted.
 function genRequestTokenCost(size, quality, model, n, refCount, settings){
     settings = settings || { format:_generateFormat, frameCount:_generateFrameCount,
+        googleResolution:_generateGoogleResolution, googleThinking:_generateGoogleThinking,
         maxCount:genMaxCount(), guidance:!!genGetAdvancedPayload().guidance_image_id };
+    if (genIsGoogle(model)) return genGoogleTokenCost(model,settings.googleResolution||'1K',settings.googleThinking||'auto',Math.max(1,Math.min(4,n)),Math.max(0,refCount)+(settings.guidance?1:0));
     const perOutput=genTokenCostFor(size,quality,model);
     const guidance=settings.guidance ? 1 : 0;
     const refsTokens=Math.ceil((Math.max(0,refCount)+guidance)*_GEN_REF_USD/_GEN_TOKEN_DOLLAR/_GEN_ROUND)*_GEN_ROUND;
@@ -12300,6 +12362,7 @@ function genUpdateCostLabel(){
 // mode → "WxH" from the custom inputs (already validated by
 // genUpdateCustomSize); preset mode → the preset string directly.
 function genGetEffectiveSize(){
+    if (genIsGoogle()) return 'auto';
     if (_generateFormat==='gif') return 'auto';
     if (_generateSize === 'custom') return `${_generateCustomW}x${_generateCustomH}`;
     if (_generateSize === 'auto' && _generateRefs.some(Boolean)) {
@@ -28562,6 +28625,7 @@ function _restoreSidebarForMode(mode){
     document.querySelectorAll('.batch-only').forEach(el => el.style.display = mode === 'batch' ? '' : 'none');
     document.querySelectorAll('.generate-only').forEach(el => el.style.display = mode === 'generate' ? '' : 'none');
     document.querySelectorAll('.not-generate').forEach(el => el.style.display = mode === 'generate' ? 'none' : '');
+    if (mode === 'generate' && typeof genSyncAdvancedControls === 'function') genSyncAdvancedControls();
 }
 
 // GPT / SDXL engine sub-toggle for Create mode. GPT is the standard

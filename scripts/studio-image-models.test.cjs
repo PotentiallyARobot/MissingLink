@@ -30,6 +30,21 @@ function fixture(file='studio.html'){
     vm.runInContext(source,c);
     return {c,node,saved,html,eval:code=>vm.runInContext(code,c),button:(key,value)=>buttons.find(b=>b.dataset[key]===value)};
 }
+test('Google controls replace pixel and quality controls, persist, and honor model capabilities',()=>{
+    const f=fixture(),{c,node,saved}=f;
+    c.genSetFormat('svg');c.genSetModel('gemini-nano-banana-2.1');
+    assert.equal(c._generateFormat,'png');assert.equal(c.genGetEffectiveSize(),'auto');
+    assert.equal(node('genPixelSizeSection').style.display,'none');assert.equal(node('genQualitySection').style.display,'none');
+    assert.equal(node('genGoogleSizeSection').style.display,'');assert.equal(node('genGoogleThinkingSection').style.display,'');
+    node('genGoogleAspect').value='8:1';node('genGoogleResolution').value='4K';node('genGoogleThinking').value='high';c.genUpdateGoogleSettings();
+    assert.equal(c.genGetAdvancedPayload().aspect_ratio,'8:1');assert.equal(c.genGetAdvancedPayload().image_size,'4K');assert.equal(c.genGetAdvancedPayload().thinking_level,'high');
+    c.restoreGenerateState();assert.equal(c.genGetAdvancedPayload().image_size,'4K');assert.equal(c.genGetAdvancedPayload().thinking_level,'high');
+    c.genSetModel('gemini-3-pro-image');assert.equal(node('genGoogleThinkingSection').style.display,'none');
+    assert.equal(c.genGetAdvancedPayload().thinking_level,undefined);assert.equal(c.genGetAdvancedPayload().aspect_ratio,'auto');
+    c.genSetGuidanceType('mask');assert.match(c.genValidateAdvancedSettings(),/Google supports drawn instructions/);
+    c.genClearGuidance();c.genSetModel('gpt-image-2.6-sunburst');
+    assert.equal(node('genGoogleSizeSection').style.display,'none');assert.equal(node('genPixelSizeSection').style.display,'');
+});
 for(const file of ['studio.html','studio2.html'].filter(f=>fs.existsSync(path.join(__dirname,'..',f)))){
     test(file+': latest picker choices, complex settings and old-model compatibility',()=>{
         const f=fixture(file),{c,node}=f;

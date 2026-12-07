@@ -26,6 +26,7 @@ function genCaptureCreateRequest(){
         advanced,
         guidanceReferenceId: advanced.guidance_image_id ? _generateRefs.find(Boolean)?.id : null,
         pricing: { format: _generateFormat, frameCount: _generateFrameCount,
+            googleResolution:_generateGoogleResolution, googleThinking:_generateGoogleThinking,
             maxCount: genMaxCount(), guidance: !!advanced.guidance_image_id },
     };
 }
@@ -154,6 +155,7 @@ async function genSubmitCreateJob(){
 }
 
 function genCreateTimeout(request){
+    if (genIsGoogle(request.model)) return 420_000;
     if (['gif','svg'].includes(request.format)) return 1_260_000;
     const high = ['high','xhigh','max'].includes(request.quality);
     return request.refs.some(Boolean) ? (high ? 510_000 : 270_000) : (high ? 390_000 : 150_000);
@@ -250,6 +252,7 @@ async function genRunCreateJob(request){
         }
         const images = Array.isArray(data.images) ? data.images : [];
         if (!images.length) throw new Error('no_image_returned');
+        if (images.length < request.count) showNotif(`Created ${images.length} of ${request.count} images. Unavailable variants were refunded.`, 'info');
         const image = images[0], elapsed = Math.round((Date.now() - started) / 1000);
         job.status = 'done'; job.finishedAt = Date.now();
         job.result = { ...image, images, upload_id:image.id, prompt:request.prompt, quality:request.quality, elapsed };

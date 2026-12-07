@@ -9,14 +9,23 @@ let _generateGuidanceType = 'none';
 let _generateGuidance = null;
 let _genGuidanceUploadPending = false;
 let _genGuidanceRevision = 0;
+let _generateGoogleAspect = 'auto';
+let _generateGoogleResolution = '1K';
+let _generateGoogleThinking = 'auto';
+const _GEN_GOOGLE_RATIOS = ['1:1','2:3','3:2','3:4','4:3','4:5','5:4','9:16','16:9','21:9'];
+function genIsGoogle(model = _generateModel){ return _GEN_MODEL_CAPS[model]?.provider === 'google'; }
 
 function genMaxCount(){ return ['gif', 'svg'].includes(_generateFormat) ? 1 : 4; }
 function genAdvancedState(){
     return { complexity: _generateComplexity, frameCount: _generateFrameCount,
         frameDuration: _generateFrameDuration, svgModel: _generateSvgModel, svgEffort: _generateSvgEffort,
-        guidanceType: _generateGuidanceType, guidance: _generateGuidance };
+        guidanceType: _generateGuidanceType, guidance: _generateGuidance,
+        googleAspect:_generateGoogleAspect, googleResolution:_generateGoogleResolution, googleThinking:_generateGoogleThinking };
 }
 function genRestoreAdvancedState(d){
+    _generateGoogleAspect = [..._GEN_GOOGLE_RATIOS,'auto','1:4','4:1','1:8','8:1'].includes(d.googleAspect) ? d.googleAspect : 'auto';
+    _generateGoogleResolution = ['1K','2K','4K'].includes(d.googleResolution) ? d.googleResolution : '1K';
+    _generateGoogleThinking = ['auto','minimal','medium','high'].includes(d.googleThinking) ? d.googleThinking : 'auto';
     _generateComplexity = ['auto','low','medium','high'].includes(d.complexity) ? d.complexity : 'auto';
     _generateFrameCount = genBoundNumber(d.frameCount, 9, 2, 16);
     _generateFrameDuration = Math.round(genBoundNumber(d.frameDuration, 200, 20, 2000) / 10) * 10;
@@ -33,6 +42,11 @@ function genBoundNumber(value, fallback, min, max){
 function genGetAdvancedPayload(){
     const caps = _GEN_MODEL_CAPS[genGetEffectiveModel()] || {};
     const result = {};
+    if (genIsGoogle()) {
+        result.aspect_ratio = _generateGoogleAspect;
+        result.image_size = _generateGoogleResolution;
+        if (caps.thinkingLevels?.includes(_generateGoogleThinking)) result.thinking_level = _generateGoogleThinking;
+    }
     if (caps.supportsComplexity && _generateComplexity !== 'auto') result.complexity = _generateComplexity;
     if (_generateFormat === 'gif') {
         result.frame_count = _generateFrameCount;
@@ -52,11 +66,12 @@ function genValidateAdvancedSettings(){
     if (_genGuidanceUploadPending) return 'Wait for the edit guidance image to finish uploading.';
     if (_generateFormat === 'svg' && _generateSvgModel && !/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,99}$/.test(_generateSvgModel.trim())) return 'Enter a valid SVG author model, or leave it blank for the default.';
     if (_generateGuidanceType !== 'none') {
+        if (genIsGoogle() && _generateGuidanceType === 'mask') return 'Google supports drawn instructions, not edit-area masks. Open Draw on image to add markup, or remove this mask.';
         const ref = _generateRefs.find(Boolean);
         if (!ref) return 'Add a reference image before using edit guidance.';
         if (!_generateGuidance || _generateGuidance.referenceId !== ref.id || _generateGuidance.type !== _generateGuidanceType) return 'Draw an edit guidance layer on the first reference, or upload a matching PNG.';
         if (_generateFormat === 'gif' && _generateGuidanceType === 'mask') return 'GIF output supports markup guidance, but not masks.';
-        if (_generateGuidanceType === 'markup' && !_GEN_MODEL_CAPS[genGetEffectiveModel()]?.supportsMarkup) return 'Choose Sunburst or Flare to use markup guidance.';
+        if (_generateGuidanceType === 'markup' && !_GEN_MODEL_CAPS[genGetEffectiveModel()]?.supportsMarkup) return 'Choose a model that supports markup guidance.';
     }
     return '';
 }
@@ -143,11 +158,12 @@ function genOpenGuidanceEditor(type){
     if(!ref){genAddGuidanceReference();return;}
     if(_genGuidanceUploadPending)return;
     const caps=_GEN_MODEL_CAPS[genGetEffectiveModel()]||{};
-    const mode=['markup','mask'].includes(type)?type:_generateGuidanceType==='mask'||!caps.supportsMarkup?'mask':'markup';
+    const mode=['markup','mask'].includes(type)?type:genIsGoogle()?'markup':_generateGuidanceType==='mask'||!caps.supportsMarkup?'mask':'markup';
+    if(mode==='mask'&&genIsGoogle()){showNotif('Use markup instructions with Google. Edit-area masks require an OpenAI model.','error');return;}
     if(mode==='markup'&&!caps.supportsMarkup){showNotif('Choose Sunburst or Flare to draw markup.','error');return;}
     if(mode==='mask'&&_generateFormat==='gif'){showNotif('Choose PNG, JPEG or WebP to use an edit-area mask.','error');return;}
     const saved=_generateGuidance?.referenceId===ref.id&&_generateGuidance.type===mode?_generateGuidance:null;
-    StudioGuidanceEditor.open({reference:ref,mode,allowMask:_generateFormat!=='gif',allowMarkup:!!caps.supportsMarkup,prompt:$('generatePrompt')?.value||'',
+    StudioGuidanceEditor.open({reference:ref,mode,allowMask:_generateFormat!=='gif'&&!genIsGoogle(),allowMarkup:!!caps.supportsMarkup,prompt:$('generatePrompt')?.value||'',
         document:saved?.document,layerUrl:saved?.url || (saved?.id?`${API}/api/studio/uploads/${encodeURIComponent(saved.id)}`:null),
         onApply:async(file,documentState,prompt)=>{
             if(_generateRefs.find(Boolean)?.id!==ref.id)throw new Error('The first reference changed. Close this editor and reopen it.');
@@ -163,6 +179,14 @@ function genSyncAdvancedControls(){
     const generating = typeof currentMode !== 'undefined' && currentMode === 'generate';
     const show = (id, visible) => { const el=$(id); if(el) el.style.display=visible?'':'none'; };
     const value = (id, v) => { const el=$(id); if(el) el.value=String(v); };
+    const google = genIsGoogle();
+    for (const id of ['genPixelSizeSection','genQualitySection','genFormatSection','genBackgroundSection','genModerationSection']) show(id,generating&&!google);
+    show('genGoogleSizeSection',generating&&google);
+    show('genGoogleThinkingSection',generating&&google&&!!caps.thinkingLevels?.length);
+    if(google && _generateGoogleAspect!=='auto' && !caps.aspectRatios.includes(_generateGoogleAspect)) _generateGoogleAspect='auto';
+    value('genGoogleAspect',_generateGoogleAspect);value('genGoogleResolution',_generateGoogleResolution);value('genGoogleThinking',_generateGoogleThinking);
+    if($('genGoogleAspect')) Array.from($('genGoogleAspect').options).forEach(option=>{option.disabled=google&&option.value!=='auto'&&!caps.aspectRatios.includes(option.value);});
+    if($('genGoogleSizeHint')) $('genGoogleSizeHint').textContent=(_generateGoogleAspect==='auto'?'Auto aspect ratio':_generateGoogleAspect)+' · '+_generateGoogleResolution+' resolution. Google determines the exact pixel dimensions.';
     show('genComplexitySection', generating && caps.supportsComplexity);
     value('genComplexity',_generateComplexity);
     show('genAnimationSettings',gif); show('genSvgSettings',svg);
@@ -192,7 +216,7 @@ function genSyncAdvancedControls(){
     if (_generateGuidance && ref?.id !== _generateGuidance.referenceId) _generateGuidance=null;
     value('genGuidanceType',_generateGuidanceType);
     const selector=$('genGuidanceType');
-    if(selector) Array.from(selector.options).forEach(option=>{option.disabled=(option.value==='markup'&&!effective.supportsMarkup)||(option.value==='mask'&&gif);});
+    if(selector) Array.from(selector.options).forEach(option=>{option.disabled=(option.value==='markup'&&!effective.supportsMarkup)||(option.value==='mask'&&(gif||google));});
     const activeGuidance=_generateGuidance?.type===_generateGuidanceType?_generateGuidance:null;
     show('genGuidanceEmpty',!ref);show('genGuidanceWorkspace',!!ref);
     show('genGuidanceUpload',!!ref);
@@ -208,4 +232,21 @@ function genSyncAdvancedControls(){
     if($('genGuidanceFile')) $('genGuidanceFile').disabled=!ref||_genGuidanceUploadPending;
     if($('genGuidanceStatus')) $('genGuidanceStatus').textContent=_genGuidanceUploadPending?'Saving layer…':activeGuidance? 'Layer attached to your first reference.':ref?'Draw directly on this reference. Your original stays unchanged.':'Add a reference image first.';
     if(typeof genSyncCreateCountUi==='function') genSyncCreateCountUi();
+}
+
+function genUpdateGoogleSettings(){
+    const caps=_GEN_MODEL_CAPS[_generateModel];
+    if(!genIsGoogle())return;
+    const aspect=$('genGoogleAspect')?.value,resolution=$('genGoogleResolution')?.value,thinking=$('genGoogleThinking')?.value;
+    _generateGoogleAspect=aspect==='auto'||caps.aspectRatios.includes(aspect)?aspect:'auto';
+    _generateGoogleResolution=['1K','2K','4K'].includes(resolution)?resolution:'1K';
+    _generateGoogleThinking=caps.thinkingLevels.includes(thinking)?thinking:'auto';
+    genSyncAdvancedControls();persistGenerateState();genUpdateCostLabel();
+}
+
+function genGoogleTokenCost(model,resolution,thinking,n,refCount){
+    const pro=model==='gemini-3-pro-image';
+    const image=(pro?{'1K':.134,'2K':.134,'4K':.24}:{'1K':.0336,'2K':.0504,'4K':.1134})[resolution]||0;
+    const planning=pro ? .04 : thinking==='minimal' ? .002 : thinking==='high' ? .06 : .02;
+    return Math.ceil(((image+planning+Math.max(0,refCount)*.01)*1.15/.0005)/5)*5*Math.max(1,n);
 }

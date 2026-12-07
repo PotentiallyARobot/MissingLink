@@ -10,6 +10,19 @@ function deferred(){ let resolve, reject; const promise = new Promise((a,b) => {
 const response = data => ({json:async()=>data});
 const done = (id, width=1024, height=1024) => response({ok:true,images:[{id,url:`/outputs/${id}.png`,w:width,h:height}]});
 const flush = async () => { for(let i=0;i<12;i++) await Promise.resolve(); };
+test('Google jobs snapshot aspect ratio, resolution and thinking while the next job is editable',async()=>{
+    const f=fixture(),{c,node,posts}=f;
+    c.genSetModel('gemini-nano-banana-2.1');
+    node('genGoogleAspect').value='16:9';node('genGoogleResolution').value='2K';node('genGoogleThinking').value='high';c.genUpdateGoogleSettings();
+    const first=c.doGenerateMode();await flush();
+    assert.equal(node('btnGenerateMode').disabled,false);
+    c.genSetModel('gemini-3-pro-image');node('genGoogleAspect').value='1:1';node('genGoogleResolution').value='1K';c.genUpdateGoogleSettings();
+    const second=c.doGenerateMode();await flush();assert.equal(posts.length,2);
+    assert.equal(posts[0].payload.model,'gemini-nano-banana-2.1');assert.equal(posts[0].payload.size,'auto');
+    assert.equal(posts[0].payload.aspect_ratio,'16:9');assert.equal(posts[0].payload.image_size,'2K');assert.equal(posts[0].payload.thinking_level,'high');
+    assert.equal(posts[1].payload.model,'gemini-3-pro-image');assert.equal(posts[1].payload.image_size,'1K');assert.equal(posts[1].payload.thinking_level,undefined);
+    posts[0].resolve(done('nano'));posts[1].resolve(done('pro'));await Promise.all([first,second]);
+});
 function fixture(){
     const nodes=new Map(), saved=new Map(), posts=[], results=[], notices=[], checks=[], polls=[];
     const node=id=>{
