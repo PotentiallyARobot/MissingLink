@@ -5765,21 +5765,23 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
     <div class="sec generate-only" style="display:none">
         <div class="sec-label"><span class="icon">📐</span> OUTPUT SIZE <span class="sec-label-count">up to 4K</span></div>
         <div class="size-toggle">
-            <button class="size-btn active" data-size="auto" onclick="genSetSize('auto')" title="Match the largest reference image">Auto</button>
+            <button class="size-btn active" data-size="auto" onclick="genSetSize('auto')" title="Match a reference image, or let the model choose when there are no references">Auto</button>
             <button class="size-btn" data-size="1024x1024" onclick="genSetSize('1024x1024')" title="1024×1024">⬛ Square</button>
             <button class="size-btn" data-size="1024x1536" onclick="genSetSize('1024x1536')" title="1024×1536">▮ Portrait</button>
             <button class="size-btn" data-size="1536x1024" onclick="genSetSize('1536x1024')" title="1536×1024">▭ Landscape</button>
             <button class="size-btn" data-size="2048x1152" onclick="genSetSize('2048x1152')" title="2048×1152">2K</button>
             <button class="size-btn" data-size="3840x2160" onclick="genSetSize('3840x2160')" title="3840×2160">4K</button>
+            <button class="size-btn" data-size="custom" onclick="genSetSize('custom')">Custom</button>
         </div>
         <div id="genGifSizeNote" class="hintline" style="display:none">GIF frame size is chosen automatically to fit the frame count.</div>
         <div id="genCustomSize" style="margin-top:9px">
             <div style="display:grid;grid-template-columns:minmax(0,1fr) 34px minmax(0,1fr);gap:7px;align-items:end">
-                <div><label class="size-label">WIDTH</label><input type="number" inputmode="numeric" id="genCustomW" min="256" max="3840" step="1" value="1024" class="size-input" oninput="genUpdateCustomSize()" onchange="genCommitCustomSize()"></div>
+                <div><label class="size-label" for="genCustomW">WIDTH</label><input type="number" inputmode="numeric" id="genCustomW" min="256" max="3840" step="1" placeholder="Auto" class="size-input" oninput="genUpdateCustomSize('w')" onchange="genCommitCustomSize()"></div>
                 <button type="button" class="size-btn" style="min-width:34px;padding:7px 0" onclick="genSwapCustomSize()" title="Swap width and height">↔</button>
-                <div><label class="size-label">HEIGHT</label><input type="number" inputmode="numeric" id="genCustomH" min="256" max="3840" step="1" value="1024" class="size-input" oninput="genUpdateCustomSize()" onchange="genCommitCustomSize()"></div>
+                <div><label class="size-label" for="genCustomH">HEIGHT</label><input type="number" inputmode="numeric" id="genCustomH" min="256" max="3840" step="1" placeholder="Auto" class="size-input" oninput="genUpdateCustomSize('h')" onchange="genCommitCustomSize()"></div>
             </div>
         </div>
+        <div id="genSizeStatus" class="hintline" role="status">Auto — the model chooses the output dimensions.</div>
     </div>
 
     <div class="sec generate-only" style="display:none">
@@ -5894,6 +5896,7 @@ body.q-overlay-dragging{user-select:none;-webkit-user-select:none;cursor:grabbin
 
     <div class="sec generate-only" style="display:none">
         <button class="gen-btn" id="btnGenerateMode" onclick="doGenerateMode()">✨ CREATE</button>
+        <div id="genActiveJobsHint" class="hintline" role="status" hidden></div>
         <div class="token-cost" style="display:flex;justify-content:space-between;padding:8px 0 0">
             <span style="color:var(--text-muted)">Estimated cost</span>
             <span style="color:var(--gold);font-weight:700" id="genCostLabel">🪙 estimating…</span>
@@ -7491,6 +7494,7 @@ window.addEventListener('resize',resizeCameraViewport);
 <script src="assets/studio-guidance-editor.js?v=20261206-draw1"></script>
 <script src="assets/studio-image-controls.js?v=20261206-draw1"></script>
 <script src="assets/studio-angle-agent.js?v=20261206-live"></script>
+<script src="assets/studio-create-jobs.js?v=20261207-jobs1"></script>
 <script>
 // ══════════════════════════════════════════════════
 //  app.js — MissingLink Studio (SaaS edition)
@@ -10626,6 +10630,9 @@ async function pollQueue(){
 
             for(const srvJob of d.your_jobs){
                 let existing=myJobs.find(j=>j.id===srvJob.id);
+                // A queue response may have started before this Create job
+                // finished. Do not resurrect a locally completed/cancelled job.
+                if (existing?._createRequest && ['done','cancelled'].includes(existing.status)) continue;
                 if(!existing){
                     // New-to-us job (e.g. after refresh) — add a stub we'll flesh out
                     existing = {
@@ -10706,6 +10713,9 @@ async function resolveDisappearedJob(jobId){
 function handleJobTerminal(jobId, d){
     const job = myJobs.find(j => j.id === jobId);
     if (!job) return;
+    // The Create request owns its terminal state while its POST/poll is live.
+    // Avoid duplicate results and older completions replacing a newer job.
+    if (typeof genOwnsCreateJob === 'function' && genOwnsCreateJob(jobId)) return;
     // Cancel per-job poll if still running
     if (pollTimers[jobId]) { clearInterval(pollTimers[jobId]); delete pollTimers[jobId]; }
 
@@ -10719,7 +10729,7 @@ function handleJobTerminal(jobId, d){
         renderQueue();
         // Batch routing: active batch → fill grid slot; orphan batch → silent
         // hand-off to history; otherwise single-result showResult.
-        let handledByBatch = false;
+        let handledByBatch = !!job._createRequest && !genCanPresentCreateJob(jobId);
         // Case 1: this job is a member of the active batch (submitted via
         // All 6 Angles) — fill its pre-allocated grid slot.
         if (_activeBatch && d.result) {
@@ -11587,7 +11597,7 @@ function _needsNsfwAttestation(){
     return !!_user && (!_user.age_ack_at || !_user.nsfw_enabled);
 }
 
-async function _checkNsfwBeforeCreate(prompt){
+async function _checkNsfwBeforeCreate(prompt, refs = _generateRefs){
     if (!_user) return false;
     const sub = (typeof isSubscriber === 'function') ? isSubscriber() : false;
     const needsAttest = _needsNsfwAttestation();
@@ -11596,7 +11606,7 @@ async function _checkNsfwBeforeCreate(prompt){
     //   - non-subscribers who have attested AND already dismissed the
     //     advisory this session shouldn't be re-interrupted every time
     if (!needsAttest && (sub || _nsfwAdvisoryDismissed)) return false;
-    const refUrls = _generateRefs
+    const refUrls = refs
         .map((r) => r && r.url ? r.url : null)
         .filter(Boolean);
     try {
@@ -11851,14 +11861,26 @@ function genClampValidSize(w, h){
 function genSyncSizeInputs(){
     const wInput = $('genCustomW');
     const hInput = $('genCustomH');
-    if (wInput) wInput.value = String(_generateCustomW);
-    if (hInput) hInput.value = String(_generateCustomH);
+    const automatic = genGetEffectiveSize() === 'auto';
+    if (wInput) { wInput.value = automatic ? '' : String(_generateCustomW); wInput.placeholder = 'Auto'; }
+    if (hInput) { hInput.value = automatic ? '' : String(_generateCustomH); hInput.placeholder = 'Auto'; }
+    genSyncSizeStatus();
+}
+
+function genSyncSizeStatus(){
+    const status = $('genSizeStatus');
+    if (!status) return;
+    const size = genGetEffectiveSize();
+    status.textContent = size === 'auto'
+        ? (_generateFormat === 'gif' ? 'Auto — frame dimensions depend on the frame count.' : 'Auto — the model chooses the output dimensions.')
+        : (_generateSize === 'auto' ? 'Auto — matching reference: ' : 'Will request: ') + size.replace('x', ' × ') + ' px';
 }
 
 function genSyncSizeButtons(){
     document.querySelectorAll('.size-toggle .size-btn[data-size]').forEach(b => {
         b.classList.toggle('active', b.dataset.size === _generateSize);
     });
+    genSyncSizeStatus();
 }
 
 // Auto mode uses the largest uploaded reference image. The values are shown in
@@ -11894,6 +11916,7 @@ function genSetSize(size, userInitiated = true){
             genSyncSizeInputs();
         }
     }
+    genSyncSizeInputs();
     genSyncSizeButtons();
     persistGenerateState();
     if (typeof genUpdateCostLabel === 'function') genUpdateCostLabel();
@@ -11902,10 +11925,12 @@ function genSetSize(size, userInitiated = true){
 // Typing any ordinary pixel dimensions switches to Custom automatically. The
 // effective request is normalized silently; fields snap to the actual size on
 // blur/change so the user never has to calculate alignment increments.
-function genUpdateCustomSize(){
+function genUpdateCustomSize(changedAxis){
     const wEl = $('genCustomW');
     const hEl = $('genCustomH');
     if (!wEl || !hEl) return;
+    if (changedAxis === 'w' && wEl.value && !hEl.value) hEl.value = String(_generateCustomH);
+    if (changedAxis === 'h' && hEl.value && !wEl.value) wEl.value = String(_generateCustomW);
     const rawW = parseInt(wEl.value, 10);
     const rawH = parseInt(hEl.value, 10);
     if (!isFinite(rawW) || !isFinite(rawH) || rawW <= 0 || rawH <= 0) return;
@@ -11975,6 +12000,7 @@ function genSetFormat(f){
     if (!['png','webp'].includes(f) && _generateBackground==='transparent') genSetBackground('auto');
     _generateFormat=f;
     if (f==='gif') { _generateSize='auto'; genSyncSizeButtons(); }
+    genSyncSizeInputs();
     document.querySelectorAll('.size-toggle .size-btn[data-format]').forEach(b=>b.classList.toggle('active',b.dataset.format===f));
     genSyncAdvancedControls();
     persistGenerateState();
@@ -12147,9 +12173,10 @@ function syncModerationSubscriptionGate(){
 // the persisted state. Cost scales linearly with count since each
 // image is its own STUDIO_AI_TOKENS_GPT_IMAGE charge.
 function genCreateButtonLabel(){
+    const active = typeof genCreateActiveCount === 'function' ? genCreateActiveCount() : 0;
     return _generateCount > 1
-        ? `✨ CREATE ${_generateCount} VARIANTS`
-        : '✨ CREATE';
+        ? `✨ CREATE ${_generateCount}${active ? ' MORE' : ''} VARIANTS`
+        : active ? '✨ CREATE ANOTHER' : '✨ CREATE';
 }
 function genSyncCreateCountUi(){
     const lbl = $('genCountLabel');
@@ -12159,6 +12186,12 @@ function genSyncCreateCountUi(){
     });
     const createBtn = $('btnGenerateMode');
     if (createBtn && !_createSubmitBusy) createBtn.textContent = genCreateButtonLabel();
+    const hint = $('genActiveJobsHint');
+    if (hint) {
+        const count = typeof genCreateActiveCount === 'function' ? genCreateActiveCount() : 0;
+        hint.hidden = !count;
+        hint.textContent = count ? `${count} job${count === 1 ? '' : 's'} running. Keep editing or create another.` : '';
+    }
 }
 function genSetCount(n){
     const slider = $('genCountSlider');
@@ -12230,12 +12263,14 @@ function genTokenCostFor(size, quality, model){
 // Total request cost = perOutput × n + perRef × refCount, all rounded.
 // Mirrors gptImageRequestCost on the worker. Used by the cost label so
 // the user sees the exact figure that will be deducted.
-function genRequestTokenCost(size, quality, model, n, refCount){
+function genRequestTokenCost(size, quality, model, n, refCount, settings){
+    settings = settings || { format:_generateFormat, frameCount:_generateFrameCount,
+        maxCount:genMaxCount(), guidance:!!genGetAdvancedPayload().guidance_image_id };
     const perOutput=genTokenCostFor(size,quality,model);
-    const guidance=genGetAdvancedPayload().guidance_image_id ? 1 : 0;
+    const guidance=settings.guidance ? 1 : 0;
     const refsTokens=Math.ceil((Math.max(0,refCount)+guidance)*_GEN_REF_USD/_GEN_TOKEN_DOLLAR/_GEN_ROUND)*_GEN_ROUND;
-    const base=perOutput*Math.max(1,Math.min(genMaxCount(),n))+refsTokens;
-    return _generateFormat==='gif' ? base*_generateFrameCount : _generateFormat==='svg' ? base+500 : base;
+    const base=perOutput*Math.max(1,Math.min(settings.maxCount,n))+refsTokens;
+    return settings.format==='gif' ? base*settings.frameCount : settings.format==='svg' ? base+500 : base;
 }
 
 // Refresh the visible cost line under the CREATE button. Cost reflects
@@ -12426,14 +12461,11 @@ function restoreGenerateState(){
     } catch (e) {}
 }
 
-// Generate handler — pushes a placeholder, calls the same endpoint the
-// agent uses (/api/studio/agent-image-gen), replaces the placeholder
-// with the result on success. Same UX as agent generate_new_images:
-// elapsed-time + ETA on the placeholder, history insertion, etc.
+// Generate handler — each request gets an independent queue entry and snapshot.
+// The Create form is available again as soon as submission preparation finishes.
 //
 // Conversion / reliability guards:
-//   • _createSubmitBusy locks synchronously BEFORE any await so double/rage
-//     clicks cannot launch duplicate preflights or duplicate jobs.
+//   • _createSubmitBusy only guards preflight; it never spans image generation.
 //   • the last provider-blocked request is fingerprinted so an unchanged retry
 //     is stopped immediately instead of spending another 10–30s to fail again.
 let _createSubmitBusy = false;
@@ -12457,14 +12489,14 @@ function mlTrackFirstSuccessfulOutput(meta){
         });
     } catch (e) {}
 }
-function _createRequestFingerprint(prompt, refIds){
+function _createRequestFingerprint(prompt, refIds, model = genGetEffectiveModel()){
     const normalizedPrompt = String(prompt || '')
         .trim()
         .toLowerCase()
         .replace(/\s+/g, ' ');
     return JSON.stringify([
         normalizedPrompt,
-        genGetEffectiveModel(),
+        model,
         Array.isArray(refIds) ? refIds : [],
     ]);
 }
@@ -12473,482 +12505,10 @@ function _isCreateSafetyError(code){
     return c === 'content_blocked' || c === 'all_outputs_blocked_or_empty' ||
         c.startsWith('safety_blocked') || c.includes('moderation_blocked');
 }
-async function doGenerateMode(_autoRetried, _lockHeld){
-    const createBtn = $('btnGenerateMode');
-    if (!_lockHeld) {
-        if (_createSubmitBusy) return;
-        _createSubmitBusy = true;
-        if (createBtn) { createBtn.disabled = true; createBtn.textContent = '⏳ PREPARING…'; }
-        if (window.mlTrackActivity) window.mlTrackActivity('create_intent', { action: 'start' });
-    }
-    try {
-    if (!_user) { requireLogin(); return; }
-    const settingsError = genValidateAdvancedSettings();
-    if (settingsError) { showNotif(settingsError,'error'); return; }
-    const promptEl = $('generatePrompt');
-    const prompt = (promptEl && promptEl.value || '').trim();
-    if (!prompt) {
-        if (window.mlTrackActivity) window.mlTrackActivity('create_preflight_rejected', { action:'missing_prompt' });
-        showNotif('Write a prompt describing what you want to generate.', 'error');
-        return;
-    }
-    // Variable-priced Create must use the SAME estimator already shown under
-    // the button. The old fixed 100-token check let expensive requests travel
-    // through several awaits only to die with a server 402.
-    const estimatedCostNow = genRequestTokenCost(
-        genGetEffectiveSize(), _generateQuality, genGetEffectiveModel(),
-        _generateCount, _generateRefs.filter(Boolean).length,
-    );
-    if (_user.tokens < estimatedCostNow) {
-        if (window.mlTrackActivity) window.mlTrackActivity('create_preflight_rejected', { action:'insufficient_tokens', meta:{need:estimatedCostNow,tokens:_user.tokens} });
-        showNotif(`This generation needs ~${estimatedCostNow} tokens. You have ${_user.tokens}.`, 'error');
-        showBuyModal();
-        return;
-    }
-    // Same queue cap as the rest of the studio — keeps a single user
-    // from hammering the backend with parallel generations.
-    const MAX_QUEUED = 12;
-    const activeCount = myJobs.filter(j => j.status === 'queued' || j.status === 'waiting' || j.status === 'running').length;
-    if (activeCount >= MAX_QUEUED) {
-        if (window.mlTrackActivity) window.mlTrackActivity('create_preflight_rejected', { action:'queue_full', meta:{active:activeCount,max:MAX_QUEUED} });
-        showNotif(`Queue full (${activeCount}/${MAX_QUEUED}). Wait for a slot to free up.`, 'error');
-        return;
-    }
-    // Pre-flight NSFW screen — checks the prompt text and any uploaded
-    // references. If anything trips, the advisory modal opens and we
-    // abort the generation. Subscribers and users with no key bypass
-    // (returns false in those cases). The check is a soft block — it
-    // routes users toward Camera/Edit (which permit NSFW) or the
-    // subscribe CTA, rather than silently failing. Skipped on the
-    // auto-retry path so we don't double-show.
-    if (!_autoRetried) {
-        const blocked = await _checkNsfwBeforeCreate(prompt);
-        if (blocked) {
-            if (window.mlTrackActivity) window.mlTrackActivity('create_preflight_rejected', { action:'adult_content_route' });
-            return;
-        }
-    }
-    // Only paint the stage as generating AFTER preflight has passed.
-    // Previously benign prompts could show a misleading "Generating…"
-    // state while the preflight check was still running.
-    _switchToStudioForOutput();
-    // ── Pre-flight ref ownership validation ─────────────────────────
-    // The cleanest place to validate is before we even build refIds.
-    // Run a quick check-ownership round trip (typically <100ms) to scrub
-    // any slots that hold stale IDs from a prior session. The user
-    // never sees a blocking "stale reference" modal — just a soft toast
-    // mentioning the cleanup, and the generation proceeds with whatever
-    // refs survive (or zero refs, which is fine for text-to-image).
-    //
-    // This catches three otherwise-fatal cases:
-    //  1. Stale ID restored from localStorage (different account, R2
-    //     lifecycle wipe, manual server-side cleanup).
-    //  2. Race between validateGenerateRefs (deferred 800ms after page
-    //     load) and a fast user clicking CREATE inside that window.
-    //  3. Account swap mid-session — auth changes between page load
-     //    and click without a full reload.
-    const _preflightSlots = _generateRefs
-        .map((r, i) => r ? { i, id: r.id } : null)
-        .filter(Boolean);
-    if (_preflightSlots.length) {
-        try {
-            const r = await fetchT(`${API}/api/studio/uploads/check-ownership`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ ids: _preflightSlots.map(s => s.id) }),
-            }, 5000);
-            const ownership = await r.json().catch(() => ({}));
-            if (ownership && ownership.ok && Array.isArray(ownership.missing) && ownership.missing.length) {
-                const missingSet = new Set(ownership.missing);
-                let scrubbed = 0;
-                for (const s of _preflightSlots) {
-                    if (missingSet.has(s.id)) {
-                        _generateRefs[s.i] = null;
-                        renderGenSlot(s.i);
-                        scrubbed++;
-                    }
-                }
-                if (scrubbed) {
-                    genUpdateCounter();
-                    persistGenerateState();
-                    // Soft toast — informational, not error styling.
-                    // Generation continues with the surviving refs (if any).
-                    showNotif(
-                        `Cleaned up ${scrubbed} old reference${scrubbed === 1 ? '' : 's'} from a previous session. Continuing…`,
-                        'info'
-                    );
-                }
-            }
-        } catch (e) {
-            // Network glitch on the validation endpoint — don't block
-            // the generation. The worker will catch a stale ref if one
-            // slipped through, and the post-error path below scrubs
-            // and auto-retries silently anyway.
-        }
-    }
-
-    const refIds = _generateRefs.filter(r => r !== null).map(r => r.id);
-    const requestFingerprint = _createRequestFingerprint(prompt, refIds);
-    if (!_autoRetried && _lastCreateBlockedFingerprint && requestFingerprint === _lastCreateBlockedFingerprint) {
-        if (window.mlTrackActivity) window.mlTrackActivity('create_preflight_rejected', { action:'unchanged_blocked_retry' });
-        showNotif('This request was just blocked. Change the prompt or reference images before retrying — changing size, quality, or variant count will not make it a new request.', 'error');
-        return;
-    }
-    // Re-price after stale refs were scrubbed. This normally equals the instant
-    // pre-check above, but it is now guaranteed to match the payload we send.
-    const exactEstimatedCost = genRequestTokenCost(
-        genGetEffectiveSize(), _generateQuality, genGetEffectiveModel(),
-        _generateCount, refIds.length,
-    );
-    if (_user.tokens < exactEstimatedCost) {
-        if (window.mlTrackActivity) window.mlTrackActivity('create_preflight_rejected', { action:'insufficient_tokens', meta:{need:exactEstimatedCost,tokens:_user.tokens} });
-        showNotif(`This generation needs ~${exactEstimatedCost} tokens. You have ${_user.tokens}.`, 'error');
-        showBuyModal();
-        return;
-    }
-    // Defensive multi-reference gate. All models in our dropdown
-    // currently support multiple reference images on /v1/images/edits
-    // (verified against OpenAI docs — gpt-image-2, gpt-image-1.5, and
-    // gpt-image-1-mini all accept up to 16 image[] parts), so this
-    // gate is silent in practice today. But the capability is encoded
-    // per-model in _GEN_MODEL_CAPS, so a future variant added to the
-    // dropdown that drops multi-ref support gets caught here without
-    // anyone needing to remember to update this branch.
-    const _capsCurrent = _GEN_MODEL_CAPS[_generateModel];
-    if (refIds.length > 1) {
-        if (_capsCurrent && _capsCurrent.supportsMultiRef === false) {
-            // Future single-ref model — block, since we'd be dropping
-            // refs without any path to use them.
-            showNotif(
-                `${_generateModel} accepts only one reference image. ` +
-                `Either remove the extra refs or switch to a model that ` +
-                `supports multiple references (Quality / Fast / Transparent ` +
-                `all do).`,
-                'error'
-            );
-            return;
-        }
-    }
-    // Build the placeholder for this generation. In Create mode the
-    // stage shows ONLY the most recent generation — the prior result
-    // (if any) is replaced. Earlier generations are still accessible
-    // via History (every agent-image-gen call inserts a studio_jobs row).
-    // This is different from Batch mode, which accumulates tiles.
-    const placeholderId = '__pending_' + Math.random().toString(36).slice(2, 10);
-    // Estimated wall-time for the gpt-image-2 call. Three factors compound:
-    //   1. Reference images: /edits is slower than /generations because
-    //      the model also encodes the input tokens at high fidelity.
-    //   2. Quality setting: 'high' is dramatically slower than 'low'/'medium'
-    //      due to the model's "thinking mode" being more aggressive at
-    //      high quality. Per OpenAI's pricing/perf table: low ≈ 15-30s,
-    //      medium ≈ 30-60s, high ≈ 60-180s, auto ≈ depends-on-prompt.
-    //   3. Custom (non-canonical) dimensions add a small reasoning overhead
-    //      since the model has to plan layout for an unfamiliar aspect.
-    // Pick the most pessimistic estimate that's still in the typical range
-    // — the bar caps at 90% so under-estimating is what triggers the
-    // "X over estimate" UX. The 'low' quality numbers are deliberately
-    // rounded up so the bar doesn't visibly stall when the call is faster.
-    const _qualityBaseSec = ({
-        low: 25,
-        medium: 50,
-        high: 90,
-        xhigh: 150,
-        max: 210,
-        auto: 70,
-    })[_generateQuality] || 60;
-    const placeholderEstSec = refIds.length
-        ? Math.round(_qualityBaseSec * 1.7)   // ref-edit overhead
-        : _qualityBaseSec;
-    // Loading treatment matches Camera/Edit: the stage does NOT get a
-    // placeholder tile. Instead we switch to the Studio stage, clear any
-    // prior result image, and show a "Generating…" state on the output
-    // area; live progress is surfaced by the queue panel (the synthetic
-    // job pushed below). This keeps Create on the same full-stage #outImg
-    // viewer as Camera/Edit rather than the boxed grid-tile surface.
-    if (typeof _switchToStudioForOutput === 'function') _switchToStudioForOutput();
-    _batchInputs = [];          // no grid tiles in Create anymore
-    _batchFocusedId = null;
-    renderBatchInputs();
-    // Stage: hide the previous result, show the generating overlay/text.
-    const _outImg = $('outImg');
-    const _outPh  = $('outPh');
-    const _genOv  = $('genStageOverlay');
-    if (_outImg) _outImg.style.display = 'none';
-    if (_outPh)  { _outPh.style.display = ''; _outPh.textContent = 'Generating…'; }
-    if (_genOv)  _genOv.classList.add('active');
-    if ($('resultBar')) $('resultBar').style.display = 'none';
-    // Track the (virtual) placeholder start time for elapsed calc below.
-    const newPlaceholder = { _placeholderStartedAt: Date.now() };
-    const synthJobId = 'agen_' + Math.random().toString(36).slice(2, 10);
-    let thumb = null;
-    if (refIds.length && _generateRefs[0]) thumb = _generateRefs[0].url;
-    myJobs.unshift({
-        id: synthJobId,
-        status: 'running',
-        mode: 'agent_gen',
-        stage: 'agent_generating',
-        thumb,
-        result: null,
-        submittedAt: Date.now(),
-        startedAt: Date.now(),
-        agentEstimateSec: placeholderEstSec,
-        refCount: refIds.length,
-        agentPrompt: prompt,
-    });
-    renderQueue();
-    const tickHandle = setInterval(() => { try { renderQueue(); } catch {} }, 1000);
-    try {
-        const ctrl = new AbortController();
-        const _sj = myJobs.find(jj => jj.id === synthJobId);
-        if (_sj) _sj._abort = ctrl;
-        let r;
-        // Reference images are OPTIONAL. When there are none, omit the field
-        // completely so Create is an unambiguous prompt-only text→image call;
-        // the worker then routes it through /v1/images/generations. References
-        // are added only when the user has actually populated a slot.
-        const createPayload = {
-            prompt,
-            // This call originates from the CREATE UI, not the AI
-            // agent — the shared endpoint records it so the admin
-            // view can tell the two surfaces apart.
-            source: 'create',
-            // Which GPT Image model to use. The worker validates
-            // against an allow-list and falls back to Sunburst
-            // if unrecognized — so client bugs can't surface upstream.
-            model: genGetEffectiveModel(),
-            // Number of images per request — 1-4. Worker caps at 4
-            // for symmetry. Cost = per-image variable × n.
-            n: _generateCount,
-            // Resolve preset vs custom W×H. The worker validates again
-            // (and falls back to 1024² if anything's off) so client
-            // bugs here never escape OpenAI as 400s — they just get
-            // silently corrected.
-            size: genGetEffectiveSize(),
-            quality: _generateQuality,
-            output_format: _generateFormat,
-            output_compression: ['jpeg','webp'].includes(_generateFormat) ? _generateCompression : null,
-            ...genGetAdvancedPayload(),
-            background: _generateBackground,
-            moderation: _generateModeration === 'low' && canUseLowModerationUi() ? 'low' : 'auto',
-            job_id: synthJobId,
-            telemetry: window.mlActivityContext ? window.mlActivityContext() : null,
-        };
-        if (refIds.length) createPayload.reference_image_ids = refIds;
-        if (createBtn) createBtn.textContent = '⏳ GENERATING…';
-        if (window.mlTrackActivity) window.mlTrackActivity('create_submitted', {
-            action:'submit', meta:{estimated_tokens:exactEstimatedCost,refs:refIds.length,count:_generateCount,quality:_generateQuality}
-        });
-        r = await fetchT(`${API}/api/studio/agent-image-gen`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(createPayload),
-                // Frontend timeout slightly above the worker's so the
-                // worker's AbortController fires first with a useful error
-                // (openai_error / detail) rather than us giving up first
-                // and turning a real upstream failure into "operation was
-                // aborted" with no signal about WHAT failed. Worker is:
-                //   ref + high  → 360s
-                //   ref + other → 240s
-                //   plain + high → 240s
-                //   plain + other → 120s
-                // Frontend adds 30s buffer to each.
-            }, ['gif','svg'].includes(_generateFormat) ? 1_260_000 : refIds.length
-                ? (['high','xhigh','max'].includes(_generateQuality) ? 510_000 : 270_000)
-                : (['high','xhigh','max'].includes(_generateQuality) ? 390_000 : 150_000), ctrl.signal);
-        let d = await r.json();
-        // The route now runs generation as a BACKGROUND JOB (so the long
-        // OpenAI call + child-safety screening can't time out the HTTP
-        // response → no more 502s). On success it returns {ok, job_id};
-        // synchronous errors (insufficient_tokens, reference_not_owned,
-        // invalid_json) still come back inline with the old shape. If we got
-        // a job_id, poll /job/{id} until it's done, then reshape the result
-        // into the {images:[...]} form the rest of this function expects.
-        if (d.ok && d.job_id) {
-            const pollJobId = d.job_id;
-            // The worker now runs generation INLINE and returns the terminal
-            // state directly on the POST (status 'done'/'error' + result),
-            // because waitUntil was being cancelled by Cloudflare before the
-            // long OpenAI call finished. If the POST already carries a
-            // terminal status, use it and skip polling entirely. We keep the
-            // poll loop below as a fallback for the rare case the POST comes
-            // back still 'running' (e.g. client reconnect, proxy buffering).
-            if (d.status === 'done' || d.status === 'error') {
-                if (d.status === 'error') {
-                    throw new Error(d.error ? friendlyGenError(d.error) : 'image_gen_failed');
-                }
-                const res0 = d.result || {};
-                const imgs0 = Array.isArray(res0.images) && res0.images.length
-                    ? res0.images
-                    : (res0.url ? [{ id: res0.upload_id, url: res0.url, w: res0.w, h: res0.h, filename: (res0.upload_id || 'img') + '.png' }] : []);
-                d = { ok: true, images: imgs0, tokens_remaining: d.tokens_remaining };
-            } else {
-            const deadline = Date.now() + (['gif','svg'].includes(_generateFormat) ? 1_290_000 : refIds.length
-                ? (['high','xhigh','max'].includes(_generateQuality) ? 540_000 : 300_000)
-                : (['high','xhigh','max'].includes(_generateQuality) ? 420_000 : 180_000));
-            let jd = null;
-            while (Date.now() < deadline) {
-                await new Promise(res => setTimeout(res, 3000));
-                let pr;
-                try { pr = await fetchT(`${API}/api/studio/job/${pollJobId}`, null, 10000); }
-                catch { continue; }   // transient network hiccup — keep polling
-                try { jd = await pr.json(); } catch { continue; }
-                if (!jd || !jd.ok) continue;
-                if (jd.status === 'done' || jd.status === 'error') break;
-            }
-            if (!jd || jd.status !== 'done') {
-                throw new Error((jd && jd.error) ? jd.error : 'image_gen_timeout');
-            }
-            const res = jd.result || {};
-            const imgs = Array.isArray(res.images) && res.images.length
-                ? res.images
-                : (res.url ? [{ id: res.upload_id, url: res.url, w: res.w, h: res.h, filename: (res.upload_id || 'img') + '.png' }] : []);
-            d = { ok: true, images: imgs };
-            }
-        }
-        if (!d.ok) {
-            if (_isCreateSafetyError(d.error || d.detail)) {
-                _lastCreateBlockedFingerprint = requestFingerprint;
-                if (window.mlTrackActivity) window.mlTrackActivity('create_blocked', { action:'safety', meta:{code:String(d.error || d.detail || '').slice(0,80)} });
-            }
-            // Specially handle reference_not_owned: scrub the stale
-            // slots so the user can retry without manually figuring
-            // out which slot is broken. The worker returns d.missing
-            // — the IDs that failed ownership — so we map those back
-            // to slot indices and clear them. Without this branch,
-            // the user sees the cryptic "reference_not_owned" string
-            // and has no idea why their refs panel suddenly looks
-            // angry; with it, the bad slots disappear and the user
-            // gets a one-line explanation.
-            // ── Stale-ref recovery (silent) ─────────────────────────
-            // Worker rejected one or more refs as not-owned-by-user.
-            // This used to surface a hard error modal, but the right
-            // UX is to drop the dead slots and quietly retry — the
-            // user never asked for a stale ref, they just saw one
-            // restored from localStorage. Only do the auto-retry once
-            // (guarded by the _autoRetried arg) so a server-side bug
-            // can't trap us in a loop.
-            if (d.error === 'reference_not_owned' && Array.isArray(d.missing) && d.missing.length) {
-                const missingSet = new Set(d.missing);
-                let dropped = 0;
-                for (let i = 0; i < _generateRefs.length; i++) {
-                    const s = _generateRefs[i];
-                    if (s && missingSet.has(s.id)) {
-                        _generateRefs[i] = null;
-                        renderGenSlot(i);
-                        dropped++;
-                    }
-                }
-                if (dropped) {
-                    genUpdateCounter();
-                    persistGenerateState();
-                }
-                // Remove the placeholder we just pushed so it doesn't
-                // stay onscreen during the retry. The retry will push
-                // its own fresh placeholder.
-                if (newPlaceholder && Array.isArray(_batchInputs)) {
-                    _batchInputs = _batchInputs.filter(b => b !== newPlaceholder);
-                    renderBatchInputs();
-                }
-                if (!_autoRetried) {
-                    // Soft toast and immediately retry. User sees the
-                    // toast, then a fresh placeholder for the retry —
-                    // no error modal, no second click required.
-                    showNotif(
-                        `Cleaned up ${dropped} old reference${dropped === 1 ? '' : 's'} and retrying…`,
-                        'info'
-                    );
-                    return doGenerateMode(true, true);
-                }
-                // We already retried once and it still failed somehow.
-                // Surface the underlying error so the user can act.
-                throw new Error('Reference image could not be loaded. Please try again.');
-            }
-            throw new Error(friendlyGenError(d.error || d.detail || 'image_gen_failed'));
-        }
-        const allImages = Array.isArray(d.images) ? d.images : [];
-        if (!allImages.length) throw new Error('no_image_returned');
-        // Capture wall-clock duration so the focus-stage meta strip can
-        // show "23s" alongside the dimensions. We use the placeholder's
-        // _placeholderStartedAt rather than `Date.now() - startTimeBefore`
-        // because the placeholder push is the user-visible start point.
-        const elapsedSec = Math.round((Date.now() - newPlaceholder._placeholderStartedAt) / 1000);
-        // Build entries for every image in the response. When n=1, this
-        // is the simple single-image-replaces-placeholder case. When n>1,
-        // the first image replaces the placeholder and the rest get
-        // appended — producing a vertical stack in Create mode (single
-        // column, max-content rows, biggest first).
-        const img0 = allImages[0];
-        // Remove the in-flight placeholder tile (if the grid surface still
-        // holds one) — Create no longer renders results as grid tiles, it
-        // uses the same full-stage #outImg viewer as Camera/Edit. We still
-        // clean up any placeholder so a stale spinner tile can't linger.
-        _batchInputs = _batchInputs.filter(b => !b._genModel && !b._placeholder);
-        // Generation done — clear the generating overlay before presenting.
-        { const _ov = $('genStageOverlay'); if (_ov) _ov.classList.remove('active'); }
-        // Present the result on the main stage, exactly like Camera/Edit.
-        // isCreate:true tells showResult to (a) skip seed/elapsed-from-
-        // Lightning formatting, (b) show "Assign to Input" + "Reverse"
-        // instead of "Use as Input", and (c) omit the undefined seed line.
-        // Each new Create result REPLACES the previous one on the stage
-        // (showResult swaps outImg.src), matching the requested behavior.
-        showResult({
-            url: img0.url,
-            w: img0.w, h: img0.h,
-            elapsed: elapsedSec,
-            prompt: prompt,
-            quality: _generateQuality,
-            id: img0.id,
-            upload_id: img0.id,
-            is_public: 0,
-            mode: 'generate',
-            isCreate: true,
-        });
-        // Aliases used below — keep `img` pointing at the FIRST image so
-        // the rest of the success path (history sync, focus, etc.) reads
-        // the same way it did pre-stage-routing.
-        const img = img0;
-        renderBatchInputs();   // repaint the (now placeholder-free) input grid
-        if (d.tokens_remaining !== undefined && _user) {
-            _user.tokens = d.tokens_remaining;
-            const tc = $('tokenCount'); if (tc) tc.textContent = d.tokens_remaining;
-        }
-        const sj = myJobs.find(jj => jj.id === synthJobId);
-        if (sj) { sj.status = 'done'; sj.finishedAt = Date.now(); }
-        renderQueue();
-        _lastCreateBlockedFingerprint = '';
-        if (window.mlTrackActivity) window.mlTrackActivity('create_success', { action:'result', meta:{elapsed_s:elapsedSec,refs:refIds.length,count:allImages.length} });
-        mlTrackFirstSuccessfulOutput({ surface:'create', elapsed_s:elapsedSec, output_count:allImages.length });
-        if (typeof syncHistory === 'function') syncHistory().catch(() => {});
-    } catch (e) {
-        // Clear the generating overlay and restore the stage placeholder.
-        const _ov = $('genStageOverlay'); if (_ov) _ov.classList.remove('active');
-        const _outImg = $('outImg');
-        if (_outImg && !(_outImg.src && !_outImg.src.endsWith('#'))) {
-            // No prior result to fall back to — show the placeholder text.
-            const _outPh = $('outPh');
-            if (_outPh) { _outPh.style.display = ''; }
-            if (typeof _refreshOutputPlaceholder === 'function') _refreshOutputPlaceholder();
-        }
-        const sj2 = myJobs.find(jj => jj.id === synthJobId);
-        if (sj2) { sj2.status = 'error'; sj2.error = (e && e.message) || 'failed'; sj2.finishedAt = Date.now(); }
-        renderQueue();
-        const msg = (e && e.message) || 'unknown error';
-        if (msg.startsWith('Blocked by the safety filter')) _lastCreateBlockedFingerprint = requestFingerprint;
-        if (window.mlTrackActivity) window.mlTrackActivity('create_failed', {
-            action: msg.startsWith('Blocked by the safety filter') ? 'safety' : 'technical',
-            meta:{message:String(msg).slice(0,160)}
-        });
-        showNotif(msg.startsWith('Blocked by the safety filter') ? msg : ('Generation failed: ' + msg), 'error');
-    } finally {
-        clearInterval(tickHandle);
-    }
-    } finally {
-        if (!_lockHeld) {
-            _createSubmitBusy = false;
-            if (createBtn) { createBtn.disabled = false; createBtn.textContent = genCreateButtonLabel(); }
-        }
-    }
+// Submission preparation and independent job lifecycles live in studio-create-jobs.js.
+async function doGenerateMode(){
+    return genSubmitCreateJob();
 }
-
 function clearInput(){
     imageId=null; imageUrl=null;
     $('dropzone').style.display='';
@@ -14137,6 +13697,7 @@ async function deleteVideoHistoryItem(id){
 // context-appropriate placeholder. Does NOT touch inputs, history, or the
 // queue — only what's shown on the stage.
 function clearStage(){
+    _latestCreateJobId = null;
     const img = document.getElementById('outImg');
     if (img) {
         img.src = '#';
@@ -23622,6 +23183,7 @@ function _gpuBootStatus(gs){
 function renderQueue(){
     const activeJobs = myJobs.filter(j => j.status === 'queued' || j.status === 'waiting' || j.status === 'running').sort((a, b) => (a.submittedAt || 0) - (b.submittedAt || 0));
     const now = Date.now();
+    if (typeof genSyncCreateCountUi === 'function') genSyncCreateCountUi();
 
     // Active queue section — ONLY shows user jobs. All GPU state (cold /
     // warming with stage / ready) is communicated via the header badge.
